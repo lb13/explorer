@@ -1,1 +1,29 @@
-<PLACEHOLDER_WILL_FAIL>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Explorer — Restoring…</title>
+<style>html,body{margin:0;height:100%;background:#1a241c;color:#c8d0c0;font-family:system-ui,sans-serif;display:grid;place-items:center}
+.box{text-align:center;padding:24px} .spin{width:28px;height:28px;border:2px solid #ffffff33;border-top-color:#d4dcb8;border-radius:50%;margin:0 auto 16px;animation:s .8s linear infinite}@keyframes s{to{transform:rotate(360deg)}}</style>
+</head>
+<body>
+<div class="box"><div class="spin"></div><div>Loading wilderness…</div></div>
+<script>
+const SRC = 'https://raw.githubusercontent.com/lb13/explorer/ffc3e3b4c6fb05c9f7f75cd1bac841e7fb6a1e86/index.html';
+fetch(SRC, { cache: 'no-store' })
+  .then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.text();
+  })
+  .then(html => {
+    document.open();
+    document.write(html);
+    document.close();
+  })
+  .catch(err => {
+    document.body.innerHTML = '<div class="box"><p>Could not restore automatically.</p><p style="font-size:13px;opacity:.8">' + err.message + '</p><p style="margin-top:18px"><a style="color:#d4dcb8" href="' + SRC + '" target="_blank" rel="noopener">Open last good version</a> → copy all → paste into index.html on GitHub</p></div>';
+  });
+</script>
+</body>
+</html>
