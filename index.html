@@ -2,89 +2,741 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#18251d"><meta name="description" content="A quiet first-person world to explore.">
-<title>Explorer — Woodland 01</title>
+<meta name="theme-color" content="#1a241c"><meta name="description" content="A vast first-person open world to explore — temperate wilderness inspired by classic open-world immersion.">
+<title>Explorer — Wilderness</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#9eb5b0;font-family:system-ui,-apple-system,sans-serif}canvas{display:block}
-#hud{position:fixed;inset:0;pointer-events:none;color:#f4f0df;text-shadow:0 1px 5px #142017}#brand{position:absolute;left:20px;top:18px;font-size:10px;letter-spacing:.22em}#brand b{display:block;font-size:18px;font-weight:500;letter-spacing:.12em;margin-top:4px}#stats{position:absolute;right:18px;top:17px;text-align:right;font-size:10px;letter-spacing:.12em;line-height:1.8}#hint{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);font-size:11px;background:#101a15a8;border:1px solid #ffffff24;border-radius:30px;padding:10px 15px;white-space:nowrap}
-#overlay{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:22px;background:linear-gradient(#101b18a8,#101b18df);color:#f4f0df}#panel{max-width:480px;text-align:center;padding:32px 26px;background:#17251fdf;border:1px solid #ffffff26;border-radius:18px;box-shadow:0 25px 90px #0008}#eyebrow{font-size:10px;letter-spacing:.3em;color:#b6c7a7}h1{font-weight:400;letter-spacing:.08em;font-size:34px;margin:12px 0}#panel p{font-size:14px;line-height:1.65;color:#d4ddcf;margin:0 0 22px}button{border:0;border-radius:30px;padding:13px 22px;background:#d9dfbd;color:#243329;font:600 12px system-ui;letter-spacing:.08em;cursor:pointer;touch-action: manipulation}#keys{font-size:10px;color:#aebda9;margin-top:16px;line-height:1.8}#loading{font-size:11px;color:#b8c5b4;margin-top:15px}
-#touchui{display:none;position:fixed;inset:0;z-index:3;pointer-events:none;color:white}#stick{position:absolute;left:22px;bottom:28px;width:116px;height:116px;border:1px solid #ffffff66;border-radius:50%;background:#15241b55;pointer-events:auto;touch-action:none}#nub{position:absolute;width:42px;height:42px;left:36px;top:36px;border-radius:50%;background:#e8eddb99;border:1px solid white}#lookzone{position:absolute;right:0;top:0;width:62%;height:76%;pointer-events:auto;touch-action:none}#touchbuttons{position:absolute;right:18px;bottom:32px;display:flex;gap:9px;pointer-events:auto}#touchbuttons button{padding:14px 13px;background:#15241bbd;color:white;border:1px solid #ffffff66;font-size:10px}
-@media(pointer:coarse){#touchui{display:block}#hint{bottom:164px}}@media(max-width:600px){#panel{padding:28px 20px}h1{font-size:29px}#brand{left:13px;top:12px}#stats{right:12px;top:11px}}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#1a241c;font-family:system-ui,-apple-system,sans-serif}canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;color:#f0ebe0;text-shadow:0 1px 6px #0d1510cc}
+#brand{position:absolute;left:20px;top:18px;font-size:10px;letter-spacing:.22em;opacity:.85}
+#brand b{display:block;font-size:17px;font-weight:500;letter-spacing:.1em;margin-top:3px}
+#stats{position:absolute;right:18px;top:17px;text-align:right;font-size:10px;letter-spacing:.14em;line-height:1.75;opacity:.9}
+#compass{position:absolute;left:50%;top:18px;transform:translateX(-50%);font-size:11px;letter-spacing:.18em;opacity:.75}
+#hint{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);font-size:11px;background:#0e1612b0;border:1px solid #ffffff18;border-radius:28px;padding:9px 16px;white-space:nowrap;transition:opacity .6s}
+#stamina{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);width:140px;height:4px;background:#0e161280;border-radius:2px;overflow:hidden;opacity:0;transition:opacity .3s}
+#stamina>div{height:100%;width:100%;background:#c8d4a8;transition:width .1s linear}
+#overlay{position:fixed;inset:0;z-index:5;display:grid;place-items:center;padding:22px;background:linear-gradient(#0e1612c8,#0e1612f0);color:#f0ebe0}
+#panel{max-width:460px;text-align:center;padding:34px 28px;background:#152019e8;border:1px solid #ffffff1a;border-radius:16px;box-shadow:0 30px 100px #000a}
+#eyebrow{font-size:10px;letter-spacing:.32em;color:#a8b89a}
+h1{font-weight:400;letter-spacing:.06em;font-size:32px;margin:10px 0 6px}
+#panel p{font-size:14px;line-height:1.65;color:#c8d0c0;margin:0 0 24px}
+button{border:0;border-radius:28px;padding:13px 24px;background:#d4dcb8;color:#1e2a22;font:600 12px system-ui;letter-spacing:.08em;cursor:pointer;touch-action:manipulation}
+#keys{font-size:10px;color:#9aaa92;margin-top:18px;line-height:1.85}
+#loading{font-size:11px;color:#a8b8a4;margin-top:14px}
+#touchui{display:none;position:fixed;inset:0;z-index:3;pointer-events:none;color:white}
+#stick{position:absolute;left:22px;bottom:28px;width:118px;height:118px;border:1px solid #ffffff55;border-radius:50%;background:#12201850;pointer-events:auto;touch-action:none}
+#nub{position:absolute;width:44px;height:44px;left:36px;top:36px;border-radius:50%;background:#e0e8d090;border:1px solid #fff}
+#lookzone{position:absolute;right:0;top:0;width:62%;height:76%;pointer-events:auto;touch-action:none}
+#touchbuttons{position:absolute;right:18px;bottom:32px;display:flex;gap:9px;pointer-events:auto}
+#touchbuttons button{padding:14px 13px;background:#122018c0;color:white;border:1px solid #ffffff55;font-size:10px}
+@media(pointer:coarse){#touchui{display:block}#hint{bottom:164px}#stamina{bottom:198px}}
+@media(max-width:600px){#panel{padding:28px 20px}h1{font-size:28px}#brand{left:13px;top:12px}#stats{right:12px;top:11px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
 <body>
-<div id="overlay"><div id="panel"><div id="eyebrow">A QUIET PLACE TO WANDER</div><h1>WOODLAND</h1><p>A vast 2.8 km landscape of wooded ridges, open meadows, rocky slopes and a winding river. Take your time. There is nowhere you need to be.</p><button id="start">ENTER THE LANDSCAPE</button><div id="keys">W A S D · move &nbsp; SHIFT · run &nbsp; SPACE · jump<br>Mouse / right side of screen · look around</div><div id="loading">LOADING 3D WORLD…</div></div></div>
+<div id="overlay"><div id="panel"><div id="eyebrow">OPEN WORLD · FIRST PERSON</div><h1>WILDERNESS</h1><p>A sprawling temperate landscape of wooded ridges, open meadows, rocky outcrops and a living river. Move slowly. Notice the light. There is no objective — only the land.</p><button id="start">ENTER THE WORLD</button><div id="keys">W A S D · move &nbsp; SHIFT · run &nbsp; SPACE · jump<br>Mouse / right side · look · Escape to release mouse</div><div id="loading">PREPARING THE LAND…</div></div></div>
 <div id="touchui"><div id="lookzone"></div><div id="stick"><div id="nub"></div></div><div id="touchbuttons"><button id="run">RUN</button><button id="jump">JUMP</button></div></div>
-<div id="hud"><div id="brand">FIELD NOTES<b>EXPLORER 01</b></div><div id="stats">TEMPERATE LOWLAND<br><span id="clock">09:40</span> · CLEAR</div><div id="hint">WASD to wander · look around to explore</div></div>
+<div id="hud">
+  <div id="brand">FIELD JOURNAL<b>EXPLORER</b></div>
+  <div id="compass">N</div>
+  <div id="stats"><span id="weather">CLEAR</span><br><span id="clock">06:40</span></div>
+  <div id="stamina"><div id="stamFill"></div></div>
+  <div id="hint">WASD to move · look around · explore freely</div>
+</div>
 <script>
 addEventListener('error',e=>{let l=document.getElementById('loading');if(l)l.textContent='Unable to start: '+e.message});
-addEventListener('unhandledrejection',e=>{let l=document.getElementById('loading');if(l)l.textContent='Unable to load the 3D engine. Check your connection and refresh.'});
+addEventListener('unhandledrejection',e=>{let l=document.getElementById('loading');if(l)l.textContent='Unable to load the 3D engine. Check connection and refresh.';});
 </script>
 <script type="module">
 import * as THREE from 'three';
-const touch=('ontouchstart'in window)||navigator.maxTouchPoints>0;
-const scene=new THREE.Scene();scene.background=new THREE.Color(0x9eb5b0);scene.fog=new THREE.FogExp2(0x9eb5b0,.00072);
-const camera=new THREE.PerspectiveCamera(72,innerWidth/innerHeight,.1,3000);
-const renderer=new THREE.WebGLRenderer({antialias:!touch,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,touch?1.15:1.5));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.1;document.body.appendChild(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xdce9e5,0x56614a,1.35));const sun=new THREE.DirectionalLight(0xffe3b8,2.1);sun.position.set(-90,130,70);scene.add(sun);scene.add(sun.target);
-const material=(c,r=.95)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
-const groundMat=material(0x657c50),barks=[0x594737,0x66503b,0x514638].map(c=>material(c)),leaves=[0x526d42,0x617c49,0x718553,0x435f3e,0x7b8752].map(c=>material(c));
-const soilCanvas=document.createElement('canvas');soilCanvas.width=soilCanvas.height=512;const soilCtx=soilCanvas.getContext('2d');soilCtx.fillStyle='#82906a';soilCtx.fillRect(0,0,512,512);for(let i=0;i<68000;i++){const v=70+Math.random()*65;soilCtx.fillStyle='rgba('+Math.floor(v*.78)+','+Math.floor(v)+','+Math.floor(v*.58)+','+(Math.random()*.17)+')';const r=.5+Math.random()*3;soilCtx.beginPath();soilCtx.arc(Math.random()*512,Math.random()*512,r,0,Math.PI*2);soilCtx.fill()}const soilTexture=new THREE.CanvasTexture(soilCanvas);soilTexture.wrapS=soilTexture.wrapT=THREE.RepeatWrapping;soilTexture.repeat.set(125,125);soilTexture.colorSpace=THREE.SRGBColorSpace;groundMat.map=soilTexture;groundMat.color.set(0xffffff);groundMat.needsUpdate=true;
-const SIZE=2800,SEG=touch?300:440;
-function heightAt(x,z){const broad=13*Math.sin(x*.0038+1.2)*Math.cos(z*.0032)+8*Math.sin((x+z)*.0061)+4.2*Math.cos(x*.011-z*.008);const folds=3.2*Math.sin(x*.019+Math.sin(z*.009)*1.8)*Math.cos(z*.016)+1.4*Math.sin((x-z)*.035);const ridge1=19*Math.exp(-((x+520)**2/85000+(z-360)**2/190000));const ridge2=15*Math.exp(-((x-610)**2/110000+(z+430)**2/140000));const ridge3=11*Math.exp(-((x+80)**2/160000+(z+820)**2/85000));const valley=-5*Math.exp(-((x-30)**2/14000+(z+20)**2/330000));return broad+folds+ridge1+ridge2+ridge3+valley;}
-const terrainGeo=new THREE.PlaneGeometry(SIZE,SIZE,SEG,SEG);terrainGeo.rotateX(-Math.PI/2);const pp=terrainGeo.attributes.position;for(let i=0;i<pp.count;i++)pp.setY(i,heightAt(pp.getX(i),pp.getZ(i)));terrainGeo.computeVertexNormals();const terrain=new THREE.Mesh(terrainGeo,groundMat);terrain.receiveShadow=true;scene.add(terrain);
-if(!touch){renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-170;sun.shadow.camera.right=170;sun.shadow.camera.top=170;sun.shadow.camera.bottom=-170;sun.shadow.camera.near=1;sun.shadow.camera.far=420;sun.shadow.bias=-.0003;}
-function riverX(z){return 105+128*Math.sin(z*.0031)+48*Math.sin(z*.0074+1.1)}
-const points=[];for(let z=-1400;z<=1400;z+=7){let x=riverX(z);points.push(new THREE.Vector3(x,heightAt(x,z)+.2,z))}
-const curve=new THREE.CatmullRomCurve3(points),verts=[],uvs=[],indices=[];for(let i=0;i<points.length;i++){let p=points[i],t=curve.getTangentAt(i/(points.length-1)),n=new THREE.Vector3(-t.z,0,t.x).normalize();for(let side of [-1,1]){verts.push(p.x+n.x*8*side,p.y,p.z+n.z*8*side);uvs.push(i/(points.length-1),(side+1)/2)}}for(let i=0;i<points.length-1;i++){let a=i*2;indices.push(a,a+1,a+2,a+1,a+3,a+2)}
-const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));wg.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));wg.setIndex(indices);wg.computeVertexNormals();
-const waterMat=new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,uniforms:{uTime:{value:0}},vertexShader:`
-uniform float uTime; varying vec2 vUv;
-void main(){vUv=uv;vec3 p=position;float a=uv.x*2800.0,c=uv.y*16.0-8.0;p.y+=sin(a*.045-uTime*1.15+c*.18)*.055+sin(a*.13-uTime*1.8-c*.32)*.025;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}
-`,fragmentShader:`
-uniform float uTime; varying vec2 vUv;
-void main(){float a=vUv.x*2800.0,c=vUv.y*16.0;float flow=sin(a*.055-uTime*1.25+c*.14)+.35*sin(a*.17-uTime*2.1-c*.25);float fine=sin(a*.38-uTime*3.0+sin(c*.7+uTime)*1.2);float glint=smoothstep(.86,1.18,fine+flow*.18);float edge=abs(vUv.y-.5)*2.0;vec3 deep=vec3(.035,.15,.19),mid=vec3(.10,.31,.34),shall=vec3(.28,.48,.43);vec3 col=mix(mid,deep,smoothstep(.05,.9,edge));col=mix(col,shall,smoothstep(.72,1.0,edge)*.55);col+=vec3(.025,.055,.05)*flow;col=mix(col,vec3(.78,.86,.79),glint*.20);gl_FragColor=vec4(col,.94);}
-`});
-const water=new THREE.Mesh(wg,waterMat);scene.add(water);
-// Shallow, irregular margins give the river a softer transition into the land.
-const bankGeo=new THREE.BufferGeometry(),bankV=[],bankI=[];
-for(let i=0;i<points.length;i++){const p=points[i],t=curve.getTangentAt(i/(points.length-1)),n=new THREE.Vector3(-t.z,0,t.x).normalize();for(const side of [-1,1]){bankV.push(p.x+n.x*side*8.15,p.y-.025,p.z+n.z*side*8.15);const w=11.8+Math.sin(i*.17)*1.25;bankV.push(p.x+n.x*side*w,p.y-.11,p.z+n.z*side*w)}}
-for(let i=0;i<points.length-1;i++)for(let side=0;side<2;side++){const a=i*4+side*2;bankI.push(a,a+1,a+2,a+1,a+3,a+2)}
-bankGeo.setAttribute('position',new THREE.Float32BufferAttribute(bankV,3));bankGeo.setIndex(bankI);bankGeo.computeVertexNormals();
-const riverBanks=new THREE.Mesh(bankGeo,new THREE.MeshStandardMaterial({color:0x78846b,roughness:1,side:THREE.DoubleSide}));scene.add(riverBanks);
-const colliders=[],collisionGrid=new Map(),CELL=32;function addCollider(cx,cz,r){const item={x:cx,z:cz,r};const key=Math.floor(cx/CELL)+','+Math.floor(cz/CELL);if(!collisionGrid.has(key))collisionGrid.set(key,[]);collisionGrid.get(key).push(item)}
-const dummy=new THREE.Object3D(),treeCount=touch?5800:10500,trunkGeo=new THREE.CylinderGeometry(.18,.34,1,7),crownGeo=new THREE.IcosahedronGeometry(1,1);
-const trunkMeshes=barks.map(m=>new THREE.InstancedMesh(trunkGeo,m,treeCount));const crownMeshes=leaves.map(m=>new THREE.InstancedMesh(crownGeo,m,treeCount*3));[...trunkMeshes,...crownMeshes].forEach(o=>scene.add(o));
-let tc=[0,0,0],cc=[0,0,0,0,0];for(let i=0;i<treeCount;i++){let x=(Math.random()-.5)*2740,z=(Math.random()-.5)*2740;if(Math.abs(x-riverX(z))<17)continue;let h=heightAt(x,z);if(h>18&&Math.random()<.4)continue;let s=.72+Math.random()*.75,th=7+Math.random()*7,ti=Math.floor(Math.random()*3);addCollider(x,z,.82+s*.25);dummy.position.set(x,h+th/2,z);dummy.scale.set(s,th,s);dummy.rotation.set(0,Math.random()*6,0);dummy.updateMatrix();trunkMeshes[ti].setMatrixAt(tc[ti]++,dummy.matrix);let n=2+Math.floor(Math.random()*3);for(let j=0;j<n;j++){let a=Math.random()*6.28,r=Math.random()*1.8*s,ci=Math.floor(Math.random()*5),cs=(2+Math.random()*1.5)*s;dummy.position.set(x+Math.cos(a)*r,h+th*.72+(Math.random()-.2)*2.2,z+Math.sin(a)*r);dummy.scale.set(cs,cs*(.85+Math.random()*.35),cs);dummy.rotation.set(Math.random()*.4,Math.random()*6,Math.random()*.4);dummy.updateMatrix();crownMeshes[ci].setMatrixAt(cc[ci]++,dummy.matrix)}}
-trunkMeshes.forEach((o,i)=>{o.count=tc[i];o.instanceMatrix.needsUpdate=true;o.castShadow=!touch});crownMeshes.forEach((o,i)=>{o.count=cc[i];o.instanceMatrix.needsUpdate=true;o.castShadow=!touch});
-const shrubCount=touch?5200:10000,shrub=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),material(0x536b42),shrubCount);let sc=0;for(let i=0;i<shrubCount;i++){let x=(Math.random()-.5)*1740,z=(Math.random()-.5)*1740;if(Math.abs(x-riverX(z))<23)continue;let s=.3+Math.random()*.9;dummy.position.set(x,heightAt(x,z)+s*.4,z);dummy.scale.set(s*1.3,s,s*1.2);dummy.rotation.y=Math.random()*6;dummy.updateMatrix();shrub.setMatrixAt(sc++,dummy.matrix)}shrub.count=sc;shrub.instanceMatrix.needsUpdate=true;scene.add(shrub);
-// Tall layered conifers create a second, visibly different woodland species.
-const pineCount=touch?850:1500,pineGeo=new THREE.ConeGeometry(1,1,7),pineMats=[material(0x38583d),material(0x496847),material(0x5b754b)],pineMeshes=pineMats.map(m=>new THREE.InstancedMesh(pineGeo,m,pineCount));
-for(let i=0;i<pineCount;i++){let px=(Math.random()-.5)*2680,pz=(Math.random()-.5)*2680;if(Math.abs(px-riverX(pz))<24)continue;const base=heightAt(px,pz),h=8+Math.random()*10,r=1.6+Math.random()*1.3;addCollider(px,pz,.72);for(let tier=0;tier<3;tier++){dummy.position.set(px,base+h*(.34+tier*.23),pz);let rr=r*(1-tier*.23);dummy.scale.set(rr,h*(.48-tier*.045),rr);dummy.rotation.y=Math.random()*6;dummy.updateMatrix();pineMeshes[tier].setMatrixAt(i,dummy.matrix)}}
-pineMeshes.forEach(o=>{o.instanceMatrix.needsUpdate=true;scene.add(o)});
-// Fine meadow grasses and scattered wildflowers, batched for mobile rendering.
-const grassCount=touch?9500:18000,grassGeo=new THREE.ConeGeometry(.075,.48,3),grassMats=[material(0x78875a),material(0x8a9465),material(0x5d754b)],grassMeshes=grassMats.map(m=>new THREE.InstancedMesh(grassGeo,m,grassCount));
-for(let i=0;i<grassCount;i++){let gx=(Math.random()-.5)*2700,gz=(Math.random()-.5)*2700;if(Math.abs(gx-riverX(gz))<19)continue;let h=heightAt(gx,gz);if(h>22&&Math.random()<.65)continue;let sc=.45+Math.random()*1.25;dummy.position.set(gx,h+sc*.22,gz);dummy.scale.set(sc,sc,sc);dummy.rotation.set((Math.random()-.5)*.35,Math.random()*6,(Math.random()-.5)*.35);dummy.updateMatrix();grassMeshes[Math.floor(Math.random()*3)].setMatrixAt(i,dummy.matrix)}
-grassMeshes.forEach(o=>{o.instanceMatrix.needsUpdate=true;scene.add(o)});
-const flowerCount=touch?500:1000,flowerGeo=new THREE.SphereGeometry(.10,5,4),flowerMats=[material(0xe3d8a0),material(0xd9c7b5),material(0xb7c4a0)],flowerMeshes=flowerMats.map(m=>new THREE.InstancedMesh(flowerGeo,m,flowerCount));
-for(let i=0;i<flowerCount;i++){let fx=(Math.random()-.5)*2600,fz=(Math.random()-.5)*2600;if(Math.abs(fx-riverX(fz))<22)continue;let h=heightAt(fx,fz);dummy.position.set(fx,h+.18,fz);let q=.45+Math.random()*.6;dummy.scale.set(q,q,q);dummy.rotation.y=Math.random()*6;dummy.updateMatrix();flowerMeshes[Math.floor(Math.random()*3)].setMatrixAt(i,dummy.matrix)}
-flowerMeshes.forEach(o=>{o.instanceMatrix.needsUpdate=true;scene.add(o)});
-const rockGeo=new THREE.IcosahedronGeometry(1,2),rockCount=touch?900:1500,rock=new THREE.InstancedMesh(rockGeo,material(0x77796b),rockCount);for(let i=0;i<rockCount;i++){let z=-1380+Math.random()*2760,x=riverX(z)+(Math.random()-.5)*34,s=.25+Math.random()*1.1;addCollider(x,z,s*1.05);dummy.position.set(x,heightAt(x,z)+s*.3,z);dummy.scale.set(s*1.4,s*.7,s);dummy.rotation.set(Math.random(),Math.random()*6,Math.random());dummy.updateMatrix();rock.setMatrixAt(i,dummy.matrix)}rock.instanceMatrix.needsUpdate=true;rock.castShadow=!touch;scene.add(rock);
-let x=0,z=45,yaw=0,pitch=0,vy=0,onGround=true,locked=false,keys={};camera.position.set(x,heightAt(x,z)+1.85,z);
-const overlay=document.getElementById('overlay'),loading=document.getElementById('loading');loading.textContent='WORLD READY';
-document.getElementById('start').onclick=()=>{if(!touch&&renderer.domElement.requestPointerLock)renderer.domElement.requestPointerLock();else{locked=true;overlay.style.display='none'}};
-document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===renderer.domElement;overlay.style.display=locked?'none':'grid'});
-document.addEventListener('mousemove',e=>{if(locked&&!touch){yaw-=e.movementX*.0022;pitch=Math.max(-1.3,Math.min(1.3,pitch-e.movementY*.0018))}});
-document.addEventListener('keydown',e=>{keys[e.code]=true;if(e.code==='Space')e.preventDefault()});document.addEventListener('keyup',e=>keys[e.code]=false);
-let jx=0,jy=0,stick=document.getElementById('stick'),nub=document.getElementById('nub'),stickId=null,lookId=null,lx=0,ly=0;
-if(touch){
-stick.addEventListener('touchstart',e=>{e.preventDefault();let t=e.changedTouches[0];stickId=t.identifier},{passive:false});
-stick.addEventListener('touchmove',e=>{e.preventDefault();for(let t of e.changedTouches)if(t.identifier===stickId){let r=stick.getBoundingClientRect(),dx=t.clientX-(r.left+r.width/2),dy=t.clientY-(r.top+r.height/2),d=Math.min(38,Math.hypot(dx,dy)),a=Math.atan2(dy,dx);jx=Math.cos(a)*d/38;jy=Math.sin(a)*d/38;nub.style.transform=`translate(${jx*38}px,${jy*38}px)`}},{passive:false});
-const release=()=>{jx=jy=0;stickId=null;nub.style.transform=''};stick.addEventListener('touchend',release);stick.addEventListener('touchcancel',release);
-const look=document.getElementById('lookzone');look.addEventListener('touchstart',e=>{let t=e.changedTouches[0];lookId=t.identifier;lx=t.clientX;ly=t.clientY},{passive:true});look.addEventListener('touchmove',e=>{for(let t of e.changedTouches)if(t.identifier===lookId){yaw-=(t.clientX-lx)*.005;pitch=Math.max(-1.3,Math.min(1.3,pitch-(t.clientY-ly)*.004));lx=t.clientX;ly=t.clientY}},{passive:true});const lookEnd=e=>{for(let t of e.changedTouches)if(t.identifier===lookId)lookId=null};look.addEventListener('touchend',lookEnd);look.addEventListener('touchcancel',lookEnd);
-const hold=(id,key)=>{let el=document.getElementById(id);el.addEventListener('touchstart',e=>{e.preventDefault();keys[key]=true},{passive:false});for(let ev of ['touchend','touchcancel'])el.addEventListener(ev,()=>keys[key]=false)};hold('jump','Space');hold('run','ShiftLeft');
+
+const touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+const isMobile = touch;
+
+// ── Scene & renderer ──────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x6a8a82);
+scene.fog = new THREE.FogExp2(0x6a8a82, 0.00055);
+
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 4200);
+const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.2 : 1.6));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+// ── Lighting ──────────────────────────────────────────────────────
+const hemi = new THREE.HemisphereLight(0xc8dce8, 0x4a5a38, 0.85);
+scene.add(hemi);
+
+const sun = new THREE.DirectionalLight(0xffe8c8, 1.9);
+sun.position.set(-120, 180, 90);
+scene.add(sun);
+scene.add(sun.target);
+
+const moon = new THREE.DirectionalLight(0xa0b8d0, 0.15);
+moon.position.set(80, 60, -100);
+scene.add(moon);
+
+if (!isMobile) {
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -200;
+  sun.shadow.camera.right = 200;
+  sun.shadow.camera.top = 200;
+  sun.shadow.camera.bottom = -200;
+  sun.shadow.camera.near = 10;
+  sun.shadow.camera.far = 520;
+  sun.shadow.bias = -0.00035;
+  sun.shadow.radius = 2;
 }
-const clock=new THREE.Clock();let elapsed=0;function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);elapsed+=dt;let daylight=(Math.sin(elapsed*.018-.9)+1)/2,c=new THREE.Color(0x293d4b).lerp(new THREE.Color(0x9eb5b0),Math.min(1,daylight*1.8));scene.background.copy(c);scene.fog.color.copy(c);sun.intensity=.45+daylight*1.8;let mx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+jx,mz=(keys.KeyS||keys.ArrowDown?1:0)-(keys.KeyW||keys.ArrowUp?1:0)+jy;let len=Math.hypot(mx,mz);if(len>1){mx/=len;mz/=len}let speed=(keys.ShiftLeft||keys.ShiftRight?12:6)*dt,fx=-Math.sin(yaw),fz=-Math.cos(yaw),rx=Math.cos(yaw),rz=-Math.sin(yaw);const nx=THREE.MathUtils.clamp(x+(fx*mz+rx*mx)*speed,-1380,1380),nz=THREE.MathUtils.clamp(z+(fz*mz+rz*mx)*speed,-1380,1380);let tx=nx,tz=nz;for(let pass=0;pass<3;pass++){const gx=Math.floor(tx/CELL),gz=Math.floor(tz/CELL);for(let ix=-1;ix<=1;ix++)for(let iz=-1;iz<=1;iz++){const near=collisionGrid.get((gx+ix)+','+(gz+iz));if(!near)continue;for(const ob of near){let dx=tx-ob.x,dz=tz-ob.z,min=ob.r+.72,d2=dx*dx+dz*dz;if(d2<min*min){let d=Math.sqrt(d2)||.001,push=(min-d)/d;tx+=dx*push;tz+=dz*push;}}}}x=THREE.MathUtils.clamp(tx,-1380,1380);z=THREE.MathUtils.clamp(tz,-1380,1380);let floor=heightAt(x,z)+1.85;if(keys.Space&&onGround){vy=7.2;onGround=false}vy-=19*dt;let py=camera.position.y+vy*dt;if(py<floor){py=floor;vy=0;onGround=true}camera.position.set(x,py,z);if(!touch){sun.position.set(x-90,py+130,z+70);sun.target.position.set(x,0,z);sun.shadow.camera.updateProjectionMatrix()}camera.rotation.order='YXZ';camera.rotation.set(pitch,yaw,0);waterMat.uniforms.uTime.value=elapsed;let mins=Math.floor((9*60+elapsed*1.2)%1440);document.getElementById('clock').textContent=String(Math.floor(mins/60)).padStart(2,'0')+':'+String(mins%60).padStart(2,'0');renderer.render(scene,camera)}
-animate();addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-</script></body></html>
+
+// ── Materials ─────────────────────────────────────────────────────
+const mat = (c, r = 0.92) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
+const groundMat = mat(0x5a6e48);
+const barkMats = [0x4e3f32, 0x5c4a3a, 0x463a30].map(c => mat(c, 0.98));
+const leafMats = [0x4a6340, 0x5a7548, 0x6a8450, 0x3e563a, 0x728050].map(c => mat(c, 0.88));
+const pineMats = [0x2e4a32, 0x3e5c40, 0x4e6c48].map(c => mat(c, 0.9));
+
+// Procedural ground texture
+const soilCanvas = document.createElement('canvas');
+soilCanvas.width = soilCanvas.height = 512;
+const sctx = soilCanvas.getContext('2d');
+sctx.fillStyle = '#6e7c58';
+sctx.fillRect(0, 0, 512, 512);
+for (let i = 0; i < 90000; i++) {
+  const v = 55 + Math.random() * 80;
+  sctx.fillStyle = `rgba(${Math.floor(v * 0.75)},${Math.floor(v)},${Math.floor(v * 0.55)},${Math.random() * 0.2})`;
+  const r = 0.4 + Math.random() * 2.8;
+  sctx.beginPath();
+  sctx.arc(Math.random() * 512, Math.random() * 512, r, 0, Math.PI * 2);
+  sctx.fill();
+}
+const soilTex = new THREE.CanvasTexture(soilCanvas);
+soilTex.wrapS = soilTex.wrapT = THREE.RepeatWrapping;
+soilTex.repeat.set(140, 140);
+soilTex.colorSpace = THREE.SRGBColorSpace;
+groundMat.map = soilTex;
+groundMat.color.set(0xffffff);
+groundMat.needsUpdate = true;
+
+// ── Terrain ───────────────────────────────────────────────────────
+const SIZE = 3200;
+const SEG = isMobile ? 280 : 420;
+
+function heightAt(x, z) {
+  const broad = 15 * Math.sin(x * 0.0032 + 1.1) * Math.cos(z * 0.0029) +
+                9 * Math.sin((x + z) * 0.0055) +
+                5 * Math.cos(x * 0.0095 - z * 0.007);
+  const folds = 3.8 * Math.sin(x * 0.017 + Math.sin(z * 0.008) * 1.6) * Math.cos(z * 0.014) +
+                1.8 * Math.sin((x - z) * 0.032);
+  const ridge1 = 22 * Math.exp(-((x + 580) ** 2 / 95000 + (z - 420) ** 2 / 210000));
+  const ridge2 = 17 * Math.exp(-((x - 680) ** 2 / 120000 + (z + 480) ** 2 / 155000));
+  const ridge3 = 13 * Math.exp(-((x + 90) ** 2 / 175000 + (z + 920) ** 2 / 95000));
+  const ridge4 = 10 * Math.exp(-((x - 350) ** 2 / 90000 + (z - 780) ** 2 / 110000));
+  const valley = -6.5 * Math.exp(-((x - 20) ** 2 / 16000 + (z + 30) ** 2 / 380000));
+  const detail = 0.9 * Math.sin(x * 0.045) * Math.cos(z * 0.038);
+  return broad + folds + ridge1 + ridge2 + ridge3 + ridge4 + valley + detail;
+}
+
+const terrainGeo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
+terrainGeo.rotateX(-Math.PI / 2);
+const pos = terrainGeo.attributes.position;
+for (let i = 0; i < pos.count; i++) {
+  pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+}
+terrainGeo.computeVertexNormals();
+const terrain = new THREE.Mesh(terrainGeo, groundMat);
+terrain.receiveShadow = true;
+scene.add(terrain);
+
+// ── River ─────────────────────────────────────────────────────────
+function riverX(z) {
+  return 95 + 145 * Math.sin(z * 0.0028) + 55 * Math.sin(z * 0.0068 + 1.2) + 22 * Math.sin(z * 0.014);
+}
+
+const riverPts = [];
+for (let z = -1580; z <= 1580; z += 6) {
+  const x = riverX(z);
+  riverPts.push(new THREE.Vector3(x, heightAt(x, z) + 0.15, z));
+}
+const curve = new THREE.CatmullRomCurve3(riverPts);
+const verts = [], uvs = [], indices = [];
+const halfW = 9.5;
+for (let i = 0; i < riverPts.length; i++) {
+  const p = riverPts[i];
+  const t = curve.getTangentAt(i / (riverPts.length - 1));
+  const n = new THREE.Vector3(-t.z, 0, t.x).normalize();
+  for (const side of [-1, 1]) {
+    verts.push(p.x + n.x * halfW * side, p.y, p.z + n.z * halfW * side);
+    uvs.push(i / (riverPts.length - 1), (side + 1) / 2);
+  }
+}
+for (let i = 0; i < riverPts.length - 1; i++) {
+  const a = i * 2;
+  indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+}
+const waterGeo = new THREE.BufferGeometry();
+waterGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+waterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+waterGeo.setIndex(indices);
+waterGeo.computeVertexNormals();
+
+const waterMat = new THREE.ShaderMaterial({
+  side: THREE.DoubleSide,
+  transparent: true,
+  depthWrite: false,
+  uniforms: { uTime: { value: 0 } },
+  vertexShader: `
+    uniform float uTime;
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      vec3 p = position;
+      float a = uv.x * 3200.0;
+      float c = uv.y * 19.0 - 9.5;
+      p.y += sin(a * 0.04 - uTime * 1.1 + c * 0.16) * 0.06 +
+             sin(a * 0.12 - uTime * 1.7 - c * 0.28) * 0.028;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    varying vec2 vUv;
+    void main() {
+      float a = vUv.x * 3200.0;
+      float c = vUv.y * 19.0;
+      float flow = sin(a * 0.05 - uTime * 1.2 + c * 0.13) + 0.35 * sin(a * 0.16 - uTime * 2.0 - c * 0.22);
+      float fine = sin(a * 0.36 - uTime * 2.9 + sin(c * 0.65 + uTime) * 1.1);
+      float glint = smoothstep(0.84, 1.15, fine + flow * 0.2);
+      float edge = abs(vUv.y - 0.5) * 2.0;
+      vec3 deep = vec3(0.03, 0.13, 0.17);
+      vec3 mid  = vec3(0.08, 0.28, 0.32);
+      vec3 shall = vec3(0.24, 0.44, 0.40);
+      vec3 col = mix(mid, deep, smoothstep(0.04, 0.88, edge));
+      col = mix(col, shall, smoothstep(0.7, 1.0, edge) * 0.5);
+      col += vec3(0.02, 0.05, 0.045) * flow;
+      col = mix(col, vec3(0.75, 0.84, 0.78), glint * 0.22);
+      gl_FragColor = vec4(col, 0.93);
+    }
+  `
+});
+const water = new THREE.Mesh(waterGeo, waterMat);
+scene.add(water);
+
+// River banks
+const bankV = [], bankI = [];
+for (let i = 0; i < riverPts.length; i++) {
+  const p = riverPts[i];
+  const t = curve.getTangentAt(i / (riverPts.length - 1));
+  const n = new THREE.Vector3(-t.z, 0, t.x).normalize();
+  for (const side of [-1, 1]) {
+    bankV.push(p.x + n.x * side * 9.6, p.y - 0.03, p.z + n.z * side * 9.6);
+    const w = 13.5 + Math.sin(i * 0.15) * 1.4;
+    bankV.push(p.x + n.x * side * w, p.y - 0.12, p.z + n.z * side * w);
+  }
+}
+for (let i = 0; i < riverPts.length - 1; i++) {
+  for (let side = 0; side < 2; side++) {
+    const a = i * 4 + side * 2;
+    bankI.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+}
+const bankGeo = new THREE.BufferGeometry();
+bankGeo.setAttribute('position', new THREE.Float32BufferAttribute(bankV, 3));
+bankGeo.setIndex(bankI);
+bankGeo.computeVertexNormals();
+scene.add(new THREE.Mesh(bankGeo, mat(0x6e7a5e, 1.0)));
+
+// ── Collision system ──────────────────────────────────────────────
+const colliders = [];
+const collisionGrid = new Map();
+const CELL = 36;
+function addCollider(cx, cz, r) {
+  const item = { x: cx, z: cz, r };
+  const key = Math.floor(cx / CELL) + ',' + Math.floor(cz / CELL);
+  if (!collisionGrid.has(key)) collisionGrid.set(key, []);
+  collisionGrid.get(key).push(item);
+}
+
+const dummy = new THREE.Object3D();
+
+// ── Trees (broadleaf) ─────────────────────────────────────────────
+const treeCount = isMobile ? 4200 : 9200;
+const trunkGeo = new THREE.CylinderGeometry(0.16, 0.32, 1, 6);
+const crownGeo = new THREE.IcosahedronGeometry(1, 1);
+const trunkMeshes = barkMats.map(m => new THREE.InstancedMesh(trunkGeo, m, treeCount));
+const crownMeshes = leafMats.map(m => new THREE.InstancedMesh(crownGeo, m, treeCount * 3));
+[...trunkMeshes, ...crownMeshes].forEach(o => scene.add(o));
+
+let tc = [0, 0, 0], cc = [0, 0, 0, 0, 0];
+for (let i = 0; i < treeCount; i++) {
+  let x = (Math.random() - 0.5) * 3100;
+  let z = (Math.random() - 0.5) * 3100;
+  if (Math.abs(x - riverX(z)) < 19) continue;
+  let h = heightAt(x, z);
+  if (h > 20 && Math.random() < 0.45) continue;
+  let s = 0.7 + Math.random() * 0.85;
+  let th = 6.5 + Math.random() * 8;
+  let ti = Math.floor(Math.random() * 3);
+  addCollider(x, z, 0.78 + s * 0.28);
+  dummy.position.set(x, h + th / 2, z);
+  dummy.scale.set(s, th, s);
+  dummy.rotation.set(0, Math.random() * 6.28, 0);
+  dummy.updateMatrix();
+  trunkMeshes[ti].setMatrixAt(tc[ti]++, dummy.matrix);
+  const n = 2 + Math.floor(Math.random() * 3);
+  for (let j = 0; j < n; j++) {
+    const a = Math.random() * 6.28;
+    const r = Math.random() * 1.7 * s;
+    const ci = Math.floor(Math.random() * 5);
+    const cs = (1.9 + Math.random() * 1.6) * s;
+    dummy.position.set(x + Math.cos(a) * r, h + th * 0.7 + (Math.random() - 0.25) * 2.4, z + Math.sin(a) * r);
+    dummy.scale.set(cs, cs * (0.8 + Math.random() * 0.4), cs);
+    dummy.rotation.set(Math.random() * 0.5, Math.random() * 6.28, Math.random() * 0.5);
+    dummy.updateMatrix();
+    crownMeshes[ci].setMatrixAt(cc[ci]++, dummy.matrix);
+  }
+}
+trunkMeshes.forEach((o, i) => { o.count = tc[i]; o.instanceMatrix.needsUpdate = true; o.castShadow = !isMobile; });
+crownMeshes.forEach((o, i) => { o.count = cc[i]; o.instanceMatrix.needsUpdate = true; o.castShadow = !isMobile; });
+
+// ── Pines ─────────────────────────────────────────────────────────
+const pineCount = isMobile ? 700 : 1400;
+const pineGeo = new THREE.ConeGeometry(1, 1, 6);
+const pineMeshes = pineMats.map(m => new THREE.InstancedMesh(pineGeo, m, pineCount));
+for (let i = 0; i < pineCount; i++) {
+  let px = (Math.random() - 0.5) * 3050;
+  let pz = (Math.random() - 0.5) * 3050;
+  if (Math.abs(px - riverX(pz)) < 26) continue;
+  const base = heightAt(px, pz);
+  if (base < 4 && Math.random() < 0.5) continue;
+  const h = 9 + Math.random() * 12;
+  const r = 1.5 + Math.random() * 1.4;
+  addCollider(px, pz, 0.7);
+  for (let tier = 0; tier < 3; tier++) {
+    dummy.position.set(px, base + h * (0.32 + tier * 0.24), pz);
+    const rr = r * (1 - tier * 0.24);
+    dummy.scale.set(rr, h * (0.46 - tier * 0.04), rr);
+    dummy.rotation.y = Math.random() * 6.28;
+    dummy.updateMatrix();
+    pineMeshes[tier].setMatrixAt(i, dummy.matrix);
+  }
+}
+pineMeshes.forEach(o => { o.instanceMatrix.needsUpdate = true; scene.add(o); });
+
+// ── Shrubs ────────────────────────────────────────────────────────
+const shrubCount = isMobile ? 4800 : 9500;
+const shrub = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat(0x4a6040), shrubCount);
+let sc = 0;
+for (let i = 0; i < shrubCount; i++) {
+  let x = (Math.random() - 0.5) * 2000;
+  let z = (Math.random() - 0.5) * 2000;
+  if (Math.abs(x - riverX(z)) < 25) continue;
+  let s = 0.28 + Math.random() * 0.95;
+  dummy.position.set(x, heightAt(x, z) + s * 0.38, z);
+  dummy.scale.set(s * 1.35, s, s * 1.25);
+  dummy.rotation.y = Math.random() * 6.28;
+  dummy.updateMatrix();
+  shrub.setMatrixAt(sc++, dummy.matrix);
+}
+shrub.count = sc;
+shrub.instanceMatrix.needsUpdate = true;
+scene.add(shrub);
+
+// ── Grass & flowers ───────────────────────────────────────────────
+const grassCount = isMobile ? 8000 : 16000;
+const grassGeo = new THREE.ConeGeometry(0.07, 0.52, 3);
+const grassMats = [mat(0x6e7c52), mat(0x7e8c5e), mat(0x5a7048)];
+const grassMeshes = grassMats.map(m => new THREE.InstancedMesh(grassGeo, m, grassCount));
+for (let i = 0; i < grassCount; i++) {
+  let gx = (Math.random() - 0.5) * 3100;
+  let gz = (Math.random() - 0.5) * 3100;
+  if (Math.abs(gx - riverX(gz)) < 20) continue;
+  let h = heightAt(gx, gz);
+  if (h > 24 && Math.random() < 0.7) continue;
+  let sc = 0.4 + Math.random() * 1.35;
+  dummy.position.set(gx, h + sc * 0.2, gz);
+  dummy.scale.set(sc, sc, sc);
+  dummy.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * 6.28, (Math.random() - 0.5) * 0.4);
+  dummy.updateMatrix();
+  grassMeshes[Math.floor(Math.random() * 3)].setMatrixAt(i, dummy.matrix);
+}
+grassMeshes.forEach(o => { o.instanceMatrix.needsUpdate = true; scene.add(o); });
+
+const flowerCount = isMobile ? 450 : 950;
+const flowerGeo = new THREE.SphereGeometry(0.09, 5, 4);
+const flowerMats = [mat(0xe0d498), mat(0xd4c4b0), mat(0xa8b898), mat(0xc8a0a8)];
+const flowerMeshes = flowerMats.map(m => new THREE.InstancedMesh(flowerGeo, m, flowerCount));
+for (let i = 0; i < flowerCount; i++) {
+  let fx = (Math.random() - 0.5) * 2900;
+  let fz = (Math.random() - 0.5) * 2900;
+  if (Math.abs(fx - riverX(fz)) < 24) continue;
+  let h = heightAt(fx, fz);
+  dummy.position.set(fx, h + 0.16, fz);
+  let q = 0.4 + Math.random() * 0.65;
+  dummy.scale.set(q, q, q);
+  dummy.rotation.y = Math.random() * 6.28;
+  dummy.updateMatrix();
+  flowerMeshes[Math.floor(Math.random() * 4)].setMatrixAt(i, dummy.matrix);
+}
+flowerMeshes.forEach(o => { o.instanceMatrix.needsUpdate = true; scene.add(o); });
+
+// ── Rocks ─────────────────────────────────────────────────────────
+const rockGeo = new THREE.IcosahedronGeometry(1, 1);
+const rockCount = isMobile ? 800 : 1400;
+const rock = new THREE.InstancedMesh(rockGeo, mat(0x6e7064, 0.95), rockCount);
+for (let i = 0; i < rockCount; i++) {
+  let z = -1500 + Math.random() * 3000;
+  let x = riverX(z) + (Math.random() - 0.5) * 40;
+  if (Math.random() < 0.35) {
+    x = (Math.random() - 0.5) * 2800;
+    z = (Math.random() - 0.5) * 2800;
+  }
+  let s = 0.22 + Math.random() * 1.25;
+  addCollider(x, z, s * 1.1);
+  dummy.position.set(x, heightAt(x, z) + s * 0.28, z);
+  dummy.scale.set(s * 1.5, s * 0.65, s * 1.1);
+  dummy.rotation.set(Math.random(), Math.random() * 6.28, Math.random());
+  dummy.updateMatrix();
+  rock.setMatrixAt(i, dummy.matrix);
+}
+rock.instanceMatrix.needsUpdate = true;
+rock.castShadow = !isMobile;
+scene.add(rock);
+
+// ── Wildlife (simple moving birds + deer-like shapes) ─────────────
+const birdCount = isMobile ? 18 : 35;
+const birds = [];
+const birdGeo = new THREE.ConeGeometry(0.12, 0.45, 4);
+const birdMat = mat(0x2a2a28, 0.7);
+for (let i = 0; i < birdCount; i++) {
+  const mesh = new THREE.Mesh(birdGeo, birdMat);
+  const angle = Math.random() * Math.PI * 2;
+  const dist = 80 + Math.random() * 400;
+  mesh.userData = {
+    cx: Math.cos(angle) * dist,
+    cz: Math.sin(angle) * dist,
+    radius: 40 + Math.random() * 120,
+    speed: 0.35 + Math.random() * 0.55,
+    phase: Math.random() * Math.PI * 2,
+    height: 18 + Math.random() * 35
+  };
+  scene.add(mesh);
+  birds.push(mesh);
+}
+
+// Simple deer silhouettes (low-poly)
+const deerCount = isMobile ? 4 : 8;
+const deer = [];
+const bodyGeo = new THREE.BoxGeometry(0.55, 0.4, 1.1);
+const legGeo = new THREE.BoxGeometry(0.08, 0.55, 0.08);
+const headGeo = new THREE.BoxGeometry(0.22, 0.2, 0.35);
+const deerMat = mat(0x6a4e3a, 0.95);
+for (let i = 0; i < deerCount; i++) {
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(bodyGeo, deerMat);
+  body.position.y = 0.7;
+  group.add(body);
+  const head = new THREE.Mesh(headGeo, deerMat);
+  head.position.set(0, 0.95, 0.55);
+  group.add(head);
+  for (const [lx, lz] of [[-0.18, 0.35], [0.18, 0.35], [-0.18, -0.35], [0.18, -0.35]]) {
+    const leg = new THREE.Mesh(legGeo, deerMat);
+    leg.position.set(lx, 0.28, lz);
+    group.add(leg);
+  }
+  // Place away from river and not too high
+  let dx, dz, tries = 0;
+  do {
+    dx = (Math.random() - 0.5) * 2200;
+    dz = (Math.random() - 0.5) * 2200;
+    tries++;
+  } while ((Math.abs(dx - riverX(dz)) < 40 || heightAt(dx, dz) > 16) && tries < 40);
+  group.position.set(dx, heightAt(dx, dz), dz);
+  group.rotation.y = Math.random() * Math.PI * 2;
+  group.userData = {
+    baseX: dx, baseZ: dz,
+    wanderR: 25 + Math.random() * 40,
+    speed: 0.4 + Math.random() * 0.35,
+    phase: Math.random() * Math.PI * 2,
+    heading: group.rotation.y
+  };
+  scene.add(group);
+  deer.push(group);
+}
+
+// ── Player state ──────────────────────────────────────────────────
+let x = 0, z = 55, yaw = 0, pitch = 0, vy = 0, onGround = true, locked = false;
+const keys = {};
+let stamina = 1, sprinting = false;
+camera.position.set(x, heightAt(x, z) + 1.72, z);
+
+// ── UI elements ───────────────────────────────────────────────────
+const overlay = document.getElementById('overlay');
+const loading = document.getElementById('loading');
+loading.textContent = 'WORLD READY';
+
+document.getElementById('start').onclick = () => {
+  if (!touch && renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
+  else { locked = true; overlay.style.display = 'none'; }
+};
+
+document.addEventListener('pointerlockchange', () => {
+  locked = document.pointerLockElement === renderer.domElement;
+  overlay.style.display = locked ? 'none' : 'grid';
+});
+
+document.addEventListener('mousemove', e => {
+  if (locked && !touch) {
+    yaw -= e.movementX * 0.002;
+    pitch = Math.max(-1.35, Math.min(1.35, pitch - e.movementY * 0.0017));
+  }
+});
+
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+});
+document.addEventListener('keyup', e => keys[e.code] = false);
+
+// Touch controls
+let jx = 0, jy = 0, stickId = null, lookId = null, lx = 0, ly = 0;
+if (touch) {
+  const stick = document.getElementById('stick');
+  const nub = document.getElementById('nub');
+  stick.addEventListener('touchstart', e => {
+    e.preventDefault();
+    stickId = e.changedTouches[0].identifier;
+  }, { passive: false });
+  stick.addEventListener('touchmove', e => {
+    e.preventDefault();
+    for (const t of e.changedTouches) if (t.identifier === stickId) {
+      const r = stick.getBoundingClientRect();
+      const dx = t.clientX - (r.left + r.width / 2);
+      const dy = t.clientY - (r.top + r.height / 2);
+      const d = Math.min(40, Math.hypot(dx, dy));
+      const a = Math.atan2(dy, dx);
+      jx = Math.cos(a) * d / 40;
+      jy = Math.sin(a) * d / 40;
+      nub.style.transform = `translate(${jx * 40}px,${jy * 40}px)`;
+    }
+  }, { passive: false });
+  const release = () => { jx = jy = 0; stickId = null; nub.style.transform = ''; };
+  stick.addEventListener('touchend', release);
+  stick.addEventListener('touchcancel', release);
+
+  const look = document.getElementById('lookzone');
+  look.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0];
+    lookId = t.identifier; lx = t.clientX; ly = t.clientY;
+  }, { passive: true });
+  look.addEventListener('touchmove', e => {
+    for (const t of e.changedTouches) if (t.identifier === lookId) {
+      yaw -= (t.clientX - lx) * 0.0048;
+      pitch = Math.max(-1.35, Math.min(1.35, pitch - (t.clientY - ly) * 0.0038));
+      lx = t.clientX; ly = t.clientY;
+    }
+  }, { passive: true });
+  const lookEnd = e => { for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null; };
+  look.addEventListener('touchend', lookEnd);
+  look.addEventListener('touchcancel', lookEnd);
+
+  const hold = (id, key) => {
+    const el = document.getElementById(id);
+    el.addEventListener('touchstart', e => { e.preventDefault(); keys[key] = true; }, { passive: false });
+    for (const ev of ['touchend', 'touchcancel']) el.addEventListener(ev, () => keys[key] = false);
+  };
+  hold('jump', 'Space');
+  hold('run', 'ShiftLeft');
+}
+
+// ── Animation loop ────────────────────────────────────────────────
+const clock = new THREE.Clock();
+let elapsed = 0;
+let hintTimer = 12;
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.045);
+  elapsed += dt;
+
+  // ── Day / night cycle (full ~24 min real-time ≈ one day) ──
+  const dayPhase = (elapsed * 0.012) % (Math.PI * 2); // slow cycle
+  const sunHeight = Math.sin(dayPhase - 0.4);
+  const daylight = Math.max(0, sunHeight);
+  const night = Math.max(0, -sunHeight);
+
+  // Sky & fog color
+  const daySky = new THREE.Color(0x7a9a92);
+  const duskSky = new THREE.Color(0xc48a5a);
+  const nightSky = new THREE.Color(0x121c28);
+  let skyCol;
+  if (daylight > 0.15) {
+    skyCol = daySky.clone().lerp(duskSky, Math.max(0, 1 - daylight * 2.2));
+  } else {
+    skyCol = duskSky.clone().lerp(nightSky, Math.min(1, night * 1.8));
+  }
+  scene.background.copy(skyCol);
+  scene.fog.color.copy(skyCol);
+  scene.fog.density = 0.00048 + night * 0.00035;
+
+  // Sun / moon intensity & position
+  sun.intensity = 0.25 + daylight * 1.85;
+  sun.color.setHex(daylight > 0.3 ? 0xffe8c8 : 0xffb070);
+  hemi.intensity = 0.35 + daylight * 0.7;
+  moon.intensity = 0.08 + night * 0.28;
+
+  const sunAngle = dayPhase;
+  sun.position.set(
+    Math.cos(sunAngle) * 220,
+    Math.max(8, Math.sin(sunAngle) * 180),
+    Math.sin(sunAngle * 0.7) * 120
+  );
+
+  // ── Movement ────────────────────────────────────────────────────
+  let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + jx;
+  let mz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0) + jy;
+  let len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+
+  const wantsSprint = (keys.ShiftLeft || keys.ShiftRight) && len > 0.1 && stamina > 0.05;
+  if (wantsSprint) {
+    stamina = Math.max(0, stamina - dt * 0.18);
+    sprinting = true;
+  } else {
+    stamina = Math.min(1, stamina + dt * 0.12);
+    sprinting = false;
+  }
+
+  const speed = (sprinting ? 11.5 : 5.8) * dt * (0.85 + stamina * 0.15);
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+
+  let nx = THREE.MathUtils.clamp(x + (fx * mz + rx * mx) * speed, -1550, 1550);
+  let nz = THREE.MathUtils.clamp(z + (fz * mz + rz * mx) * speed, -1550, 1550);
+
+  // Collision resolution
+  let tx = nx, tz = nz;
+  for (let pass = 0; pass < 3; pass++) {
+    const gx = Math.floor(tx / CELL), gz = Math.floor(tz / CELL);
+    for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+      const near = collisionGrid.get((gx + ix) + ',' + (gz + iz));
+      if (!near) continue;
+      for (const ob of near) {
+        const dx = tx - ob.x, dz = tz - ob.z;
+        const min = ob.r + 0.65;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < min * min) {
+          const d = Math.sqrt(d2) || 0.001;
+          const push = (min - d) / d;
+          tx += dx * push;
+          tz += dz * push;
+        }
+      }
+    }
+  }
+  x = THREE.MathUtils.clamp(tx, -1550, 1550);
+  z = THREE.MathUtils.clamp(tz, -1550, 1550);
+
+  // Gravity & jump
+  const floor = heightAt(x, z) + 1.72;
+  if (keys.Space && onGround) { vy = 6.8; onGround = false; }
+  vy -= 18.5 * dt;
+  let py = camera.position.y + vy * dt;
+  if (py < floor) { py = floor; vy = 0; onGround = true; }
+
+  // Subtle head bob when moving
+  const moving = len > 0.08 && onGround;
+  const bob = moving ? Math.sin(elapsed * (sprinting ? 11 : 7.5)) * (sprinting ? 0.045 : 0.028) : 0;
+  camera.position.set(x, py + bob, z);
+
+  // Camera look
+  camera.rotation.order = 'YXZ';
+  camera.rotation.set(pitch, yaw, 0);
+
+  // Shadow follow
+  if (!isMobile) {
+    sun.target.position.set(x, 0, z);
+    sun.shadow.camera.updateProjectionMatrix();
+  }
+
+  // ── Wildlife update ─────────────────────────────────────────────
+  for (const b of birds) {
+    const u = b.userData;
+    const t = elapsed * u.speed + u.phase;
+    b.position.set(
+      u.cx + Math.cos(t) * u.radius,
+      heightAt(u.cx, u.cz) + u.height + Math.sin(t * 1.7) * 3,
+      u.cz + Math.sin(t) * u.radius
+    );
+    b.lookAt(b.position.x + Math.cos(t + 0.1), b.position.y, b.position.z + Math.sin(t + 0.1));
+  }
+
+  for (const d of deer) {
+    const u = d.userData;
+    const t = elapsed * u.speed * 0.15 + u.phase;
+    const wx = u.baseX + Math.cos(t) * u.wanderR;
+    const wz = u.baseZ + Math.sin(t * 0.7) * u.wanderR;
+    d.position.x = wx;
+    d.position.z = wz;
+    d.position.y = heightAt(wx, wz);
+    const dx = Math.cos(t + 0.2) - Math.cos(t);
+    const dz = Math.sin((t + 0.2) * 0.7) - Math.sin(t * 0.7);
+    d.rotation.y = Math.atan2(dx, dz);
+  }
+
+  // Water animation
+  waterMat.uniforms.uTime.value = elapsed;
+
+  // ── HUD ─────────────────────────────────────────────────────────
+  // Clock (accelerated day)
+  const mins = Math.floor((6 * 60 + elapsed * 2.8) % 1440);
+  document.getElementById('clock').textContent =
+    String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+
+  // Weather label based on time of day
+  let weather = 'CLEAR';
+  if (daylight < 0.05) weather = 'NIGHT';
+  else if (daylight < 0.25) weather = mins < 420 || mins > 1080 ? 'DUSK' : 'DAWN';
+  else if (daylight < 0.5) weather = 'OVERCAST';
+  document.getElementById('weather').textContent = weather;
+
+  // Compass
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const di = Math.round(((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI / 4)) % 8;
+  document.getElementById('compass').textContent = dirs[di];
+
+  // Stamina bar
+  const stamEl = document.getElementById('stamina');
+  const fill = document.getElementById('stamFill');
+  if (sprinting || stamina < 0.98) {
+    stamEl.style.opacity = '1';
+    fill.style.width = (stamina * 100) + '%';
+  } else {
+    stamEl.style.opacity = '0';
+  }
+
+  // Hide hint after a while
+  if (hintTimer > 0) {
+    hintTimer -= dt;
+    if (hintTimer <= 0) document.getElementById('hint').style.opacity = '0';
+  }
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
