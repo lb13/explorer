@@ -53,6 +53,7 @@ import * as THREE from 'three';
 import { buildEnvironmentAssets } from './environment-assets.js';
 import { buildTreeSpecies, updateTreeWind } from './tree-assets.js';
 import { buildWildlife, updateWildlife } from './wildlife.js';
+import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -713,6 +714,8 @@ const environmentAssets = buildEnvironmentAssets(THREE, { scene, heightAt, river
 console.info('Environment asset kit ready', environmentAssets);
 const treeAssets = buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity, addCollider, isMobile });
 console.info('Tree species ready', { oak: treeAssets.oakTrees, birch: treeAssets.birchTrees });
+const biomeAssets = buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMobile });
+console.info('Biome vegetation ready', biomeAssets);
 
 // ── Biome-aware wildlife ──────────────────────────────────────────
 const wildlife = buildWildlife(THREE, { scene, heightAt, riverX, biomeAt, isMobile });
@@ -1052,6 +1055,7 @@ function animate() {
 
   updateFoliageWind(elapsed);
   updateTreeWind(elapsed, treeAssets.windMaterials);
+  updateBiomeWind(elapsed, biomeAssets.windMaterials);
   for (const m of grassMats) if (m.userData.grassShader) m.userData.grassShader.uniforms.uGrassTime.value = elapsed;
 
   if (elapsed - lastPlayerSave > 0.75) {
