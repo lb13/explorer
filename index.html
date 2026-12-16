@@ -472,8 +472,44 @@ const oceanMat = new THREE.ShaderMaterial({
 const oceanGeo = new THREE.PlaneGeometry(2600, 12500, 100, 260);
 const ocean = new THREE.Mesh(oceanGeo, oceanMat);
 ocean.rotation.x = -Math.PI / 2;
-ocean.position.set(6900, -5.7, 0);
+ocean.position.set(6900, -5.34, 0);
 scene.add(ocean);
+
+// A broken, translucent surf line where the low coast meets the sea.
+const shoreFoamMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  uniforms: { uTime: { value: 0 }, uDaylight: { value: 1 } },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    uniform float uDaylight;
+    varying vec2 vUv;
+    void main() {
+      float along = vUv.y * 11800.0;
+      float drift = sin(along * 0.012 + uTime * 0.42) * 0.035
+                  + sin(along * 0.037 - uTime * 0.7) * 0.018;
+      float broken = sin(along * 0.11 + sin(along * 0.021) * 2.4 + uTime * 0.5);
+      float band = abs(vUv.x - (0.36 + drift));
+      float foam = (1.0 - smoothstep(0.018, 0.12, band)) * smoothstep(-0.1, 0.5, broken);
+      float wisps = smoothstep(0.55, 0.95, sin(along * 0.19 - uTime * 0.8 + vUv.x * 18.0));
+      float alpha = clamp(foam * 0.48 + wisps * foam * 0.22, 0.0, 0.58) * (0.42 + uDaylight * 0.58);
+      gl_FragColor = vec4(vec3(0.72, 0.82, 0.77), alpha);
+    }
+  `
+});
+const shoreFoam = new THREE.Mesh(new THREE.PlaneGeometry(200, 11800, 2, 90), shoreFoamMat);
+shoreFoam.rotation.x = -Math.PI / 2;
+shoreFoam.position.set(5680, -5.08, 0);
+scene.add(shoreFoam);
+
 const beach = new THREE.Mesh(new THREE.PlaneGeometry(700, 11800), mat(0xb5a47b, 1));
 beach.rotation.x = -Math.PI / 2; beach.position.set(5050, -3.8, 0); scene.add(beach);
 
@@ -1110,6 +1146,8 @@ function animate() {
   waterMat.uniforms.uDaylight.value = daylight;
   oceanMat.uniforms.uTime.value = elapsed;
   oceanMat.uniforms.uDaylight.value = daylight;
+  shoreFoamMat.uniforms.uTime.value = elapsed;
+  shoreFoamMat.uniforms.uDaylight.value = daylight;
 
   for (const cloud of clouds) {
     cloud.position.x += cloud.userData.drift * dt;
