@@ -242,7 +242,7 @@ export function updateWildlife(state, time, dt, playerX, playerZ, heightAt) {
     animal.mesh.userData.head.rotation.x = Math.sin(time * 0.8 + animal.phase) * 0.055 + (animal.flee > 0 ? -0.16 : 0);
     animal.mesh.userData.tail.rotation.x = Math.sin(time * 2 + animal.phase) * 0.12;
     animal.mesh.userData.tail.rotation.z = Math.sin(time * 1.4 + animal.phase) * 0.08;
-    animal.mesh.userData.body.position.y = 0.98 + (moving ? Math.abs(gait) * 0.035 : Math.sin(time * 1.3 + animal.phase) * 0.012);
+    animal.mesh.userData.body.position.y = moving ? Math.abs(gait) * 0.035 : Math.sin(time * 1.3 + animal.phase) * 0.012;
   }
 
   for (const bird of state.birds) {
