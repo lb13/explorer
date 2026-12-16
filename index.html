@@ -135,6 +135,37 @@ for (let i = 0; i < cloudCount; i++) {
   clouds.push(cloud);
 }
 
+// A fixed, seeded alien sky. One point cloud keeps this to a single draw call;
+// it is centred on the player so it behaves like a distant celestial sphere.
+function starRng(seed) {
+  let state = seed >>> 0;
+  return () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+const starRandom = starRng(0x7e57a11);
+const starPositions = [];
+const starSizes = [];
+const starCount = isMobile ? 720 : 1500;
+for (let i = 0; i < starCount; i++) {
+  const azimuth = starRandom() * Math.PI * 2;
+  const elevation = 0.025 + Math.pow(starRandom(), 0.72) * (Math.PI * 0.485);
+  const radius = 6100;
+  const horizontal = Math.cos(elevation) * radius;
+  starPositions.push(Math.cos(azimuth) * horizontal, Math.sin(elevation) * radius, Math.sin(azimuth) * horizontal);
+  starSizes.push(0.7 + Math.pow(starRandom(), 3) * 1.9);
+}
+const starGeometry = new THREE.BufferGeometry();
+starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+starGeometry.setAttribute('size', new THREE.Float32BufferAttribute(starSizes, 1));
+const starMaterial = new THREE.PointsMaterial({
+  color: 0xd9e8f4, size: 2.0, sizeAttenuation: false,
+  transparent: true, opacity: 0, depthWrite: false, depthTest: true, fog: false,
+  blending: THREE.AdditiveBlending
+});
+const starField = new THREE.Points(starGeometry, starMaterial);
+starField.frustumCulled = false;
+starField.renderOrder = 2;
+scene.add(starField);
+
 if (!isMobile) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -720,7 +751,9 @@ function makeGrassTuftGeometry() {
   g.computeVertexNormals();
   return g;
 }
-const grassCount = isMobile ? 13000 : 28000;
+// Meadow grass is placed in deterministic patches rather than uniformly across
+// the entire map. Each patch contains many small tufts with a soft density edge.
+const grassCapacity = isMobile ? 90000 : 200000;
 const grassGeo = makeGrassTuftGeometry();
 const grassMats = [0x6a7850, 0x7a8860, 0x5a7048].map(color => new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
 for (const m of grassMats) {
@@ -738,27 +771,50 @@ transformed.z += cos(grassWorld.z * 0.031 + uGrassTime * 0.86) * 0.09 * grassFle
 #endif`);
   };
 }
-const grassMeshes = grassMats.map(m => new THREE.InstancedMesh(grassGeo, m, grassCount));
+const grassMeshes = grassMats.map(m => new THREE.InstancedMesh(grassGeo, m, grassCapacity));
 const grassCounts = [0, 0, 0];
-for (let i = 0; i < grassCount; i++) {
-  let gx = (Math.random() - 0.5) * 11200;
-  let gz = (Math.random() - 0.5) * 11200;
-  if (Math.abs(gx - riverX(gz)) < 22) continue;
-  let h = heightAt(gx, gz);
-  if (h > 28 && Math.random() < 0.75) continue;
-  // Prefer lower forest density (meadows)
-  const dens = forestDensity(gx, gz);
-  if (dens > 0.7 && Math.random() < 0.5) continue;
-  let sc = 0.38 + Math.random() * 1.4;
-  dummy.position.set(gx, h + sc * 0.18, gz);
-  dummy.scale.set(sc, sc, sc);
-  dummy.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * 6.28, (Math.random() - 0.5) * 0.4);
-  dummy.updateMatrix();
-  const gi = Math.floor(Math.random() * grassMeshes.length);
-  grassMeshes[gi].setMatrixAt(grassCounts[gi]++, dummy.matrix);
+const grassPatchCount = isMobile ? 5000 : 11000;
+for (let patch = 0; patch < grassPatchCount; patch++) {
+  const cx = (Math.random() - 0.5) * 11000;
+  const cz = (Math.random() - 0.5) * 11000;
+  const centreHeight = heightAt(cx, cz);
+  if (centreHeight > 29 || centreHeight < -1) continue;
+  const centreBiome = biomeAt(cx, cz);
+  if (centreBiome === 'coast' || centreBiome === 'alpine') continue;
+  const centreDensity = forestDensity(cx, cz);
+  // Open meadows favour larger patches; woodland clearings still get smaller ones.
+  if (centreDensity > 0.82 && Math.random() < 0.78) continue;
+  const patchRadius = 12 + Math.random() * 13;
+  const tuftsInPatch = 13 + Math.floor(Math.random() * 9);
+  for (let j = 0; j < tuftsInPatch; j++) {
+    if (grassCounts[0] + grassCounts[1] + grassCounts[2] >= grassCapacity) break;
+    const angle = Math.random() * Math.PI * 2;
+    const distance = Math.sqrt(Math.random()) * patchRadius;
+    const gx = cx + Math.cos(angle) * distance;
+    const gz = cz + Math.sin(angle) * distance;
+    if (Math.abs(gx - riverX(gz)) < 25) continue;
+    const groundHeight = heightAt(gx, gz);
+    if (groundHeight > 30 || groundHeight < -1) continue;
+    const localBiome = biomeAt(gx, gz);
+    if (localBiome === 'coast' || localBiome === 'alpine') continue;
+    const localDensity = forestDensity(gx, gz);
+    if (localDensity > 0.88 && Math.random() < 0.72) continue;
+    const scale = 0.72 + Math.random() * 1.55;
+    dummy.position.set(gx, groundHeight + scale * 0.2, gz);
+    dummy.scale.set(scale, scale * (0.9 + Math.random() * 0.38), scale);
+    dummy.rotation.set((Math.random() - 0.5) * 0.32, Math.random() * 6.28, (Math.random() - 0.5) * 0.32);
+    dummy.updateMatrix();
+    const materialIndex = Math.floor(Math.random() * grassMeshes.length);
+    grassMeshes[materialIndex].setMatrixAt(grassCounts[materialIndex]++, dummy.matrix);
+  }
 }
-grassMeshes.forEach((o, i) => { o.count = grassCounts[i]; o.instanceMatrix.needsUpdate = true; scene.add(o); });
-
+grassMeshes.forEach((mesh, i) => {
+  mesh.count = grassCounts[i];
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+});
 const flowerCount = isMobile ? 850 : 1800;
 const flowerGeo = new THREE.SphereGeometry(0.085, 5, 4);
 const flowerMats = [mat(0xe0d498), mat(0xd4c4b0), mat(0xa8b898), mat(0xc8a0a8)];
@@ -1031,6 +1087,12 @@ function animate() {
   const sunHeight = Math.sin(dayPhase - 0.4);
   const daylight = Math.max(0, sunHeight);
   const night = Math.max(0, -sunHeight);
+
+  // One full celestial rotation per real-world day: identical star patterns
+  // recur every night and travel together across the sky from east to west.
+  starField.position.copy(camera.position);
+  starField.rotation.y = dayPhase;
+  starMaterial.opacity = THREE.MathUtils.smoothstep(night, 0.12, 0.82) * 0.96;
 
   const daySky = new THREE.Color(0x7a9a92);
   const duskSky = new THREE.Color(0xc48a5a);
