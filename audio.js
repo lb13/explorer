@@ -111,6 +111,11 @@ export function createAudioSystem() {
       osc.frequency.value = 90;
       g.gain.setValueAtTime(0.08, t);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    } else if (surface === 'sand') {
+      filter.frequency.value = 850;
+      osc.frequency.value = 105;
+      g.gain.setValueAtTime(sprinting ? 0.095 : 0.06, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
     } else if (surface === 'rock') {
       filter.frequency.value = 1400;
       osc.frequency.value = 140;
@@ -144,7 +149,7 @@ export function createAudioSystem() {
    * @param {number} opts.altitude normalised height influence on wind
    * @param {boolean} opts.moving
    * @param {boolean} opts.sprinting
-   * @param {string} opts.surface 'grass'|'rock'|'water'
+   * @param {string} opts.surface 'grass'|'rock'|'water'|'sand'
    * @param {number} opts.speed 0–1 movement intensity
    */
   function update(opts) {
