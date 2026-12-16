@@ -91,6 +91,39 @@ const moon = new THREE.DirectionalLight(0xa0b8d0, 0.18);
 moon.position.set(80, 60, -100);
 scene.add(moon);
 
+// High-altitude cloudscape: a shared soft texture keeps this inexpensive.
+const cloudCanvas = document.createElement('canvas');
+cloudCanvas.width = cloudCanvas.height = 512;
+const cloudCtx = cloudCanvas.getContext('2d');
+for (let i = 0; i < 95; i++) {
+  const cx = 90 + Math.random() * 332, cy = 115 + Math.random() * 280;
+  const rx = 22 + Math.random() * 68, ry = 12 + Math.random() * 34;
+  const grad = cloudCtx.createRadialGradient(cx, cy, 1, cx, cy, Math.max(rx, ry));
+  grad.addColorStop(0, 'rgba(255,255,255,0.16)');
+  grad.addColorStop(0.55, 'rgba(255,255,255,0.095)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  cloudCtx.fillStyle = grad;
+  cloudCtx.beginPath();
+  cloudCtx.ellipse(cx, cy, rx, ry, Math.random() * 0.35, 0, Math.PI * 2);
+  cloudCtx.fill();
+}
+const cloudTexture = new THREE.CanvasTexture(cloudCanvas);
+cloudTexture.colorSpace = THREE.SRGBColorSpace;
+const cloudMaterial = new THREE.SpriteMaterial({ map: cloudTexture, color: 0xffffff, transparent: true, opacity: 0.58, depthWrite: false, fog: true });
+const clouds = [];
+const cloudCount = isMobile ? 38 : 72;
+for (let i = 0; i < cloudCount; i++) {
+  const cloud = new THREE.Sprite(cloudMaterial);
+  const cx = (Math.random() - 0.5) * 10800;
+  const cz = (Math.random() - 0.5) * 10800;
+  const size = 260 + Math.random() * 440;
+  cloud.position.set(cx, 470 + Math.random() * 310, cz);
+  cloud.scale.set(size * (1.4 + Math.random() * 0.8), size * (0.38 + Math.random() * 0.28), 1);
+  cloud.userData.drift = 1.2 + Math.random() * 2.8;
+  scene.add(cloud);
+  clouds.push(cloud);
+}
+
 if (!isMobile) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -880,6 +913,11 @@ function animate() {
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt);
 
   waterMat.uniforms.uTime.value = elapsed;
+
+  for (const cloud of clouds) {
+    cloud.position.x += cloud.userData.drift * dt;
+    if (cloud.position.x > 5700) cloud.position.x = -5700;
+  }
 
   updateFoliageWind(elapsed);
   updateTreeWind(elapsed, treeAssets.windMaterials);
