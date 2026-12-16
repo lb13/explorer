@@ -188,7 +188,7 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
     scene.add(mesh);
   }
 
-  return { oakTrees: oakPlaced, birchTrees: birchPlaced, attempts };
+  return { oakTrees: oakPlaced, birchTrees: birchPlaced, attempts, windMaterials: [oakLeaf, oakLeafLight, birchLeaf] };
 }
 
 export function updateTreeWind(time, materials) {
