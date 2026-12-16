@@ -865,7 +865,7 @@ function animate() {
   updateFoliageWind(elapsed);
   updateTreeWind(elapsed, treeAssets.windMaterials);
 
-  document.getElementById('coords').textContent = 'X ' + Math.round(x) + ' · Y ' + Math.round(py - 1.72) + ' · Z ' + Math.round(z);
+  document.getElementById('coords').textContent = 'X ' + Math.round(x) + ' · Y ' + Math.round(heightAt(x, z)) + ' · Z ' + Math.round(z);
 
   const mins = Math.floor((6 * 60 + elapsed * 2.6) % 1440);
   document.getElementById('clock').textContent =
