@@ -158,7 +158,7 @@ starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPosit
 starGeometry.setAttribute('size', new THREE.Float32BufferAttribute(starSizes, 1));
 const starMaterial = new THREE.PointsMaterial({
   color: 0xd9e8f4, size: 2.0, sizeAttenuation: false,
-  transparent: true, opacity: 0, depthWrite: false, depthTest: false,
+  transparent: true, opacity: 0, depthWrite: false, depthTest: true,
   blending: THREE.AdditiveBlending
 });
 const starField = new THREE.Points(starGeometry, starMaterial);
@@ -750,14 +750,14 @@ function makeGrassTuftGeometry() {
 }
 // Meadow grass is placed in deterministic patches rather than uniformly across
 // the entire map. Each patch contains many small tufts with a soft density edge.
-const grassCapacity = isMobile ? 52000 : 118000;
+const grassCapacity = isMobile ? 90000 : 200000;
 const grassGeo = makeGrassTuftGeometry();
 const grassMats = [0x6a7850, 0x7a8860, 0x5a7048].map(color => new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
 for (const m of grassMats) {
   m.onBeforeCompile = shader => {
     shader.uniforms.uGrassTime = { value: 0 };
     m.userData.grassShader = shader;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\\nuniform float uGrassTime;');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uGrassTime;');
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
 vec4 grassWorld = instanceMatrix * vec4(transformed, 1.0);
@@ -770,7 +770,7 @@ transformed.z += cos(grassWorld.z * 0.031 + uGrassTime * 0.86) * 0.09 * grassFle
 }
 const grassMeshes = grassMats.map(m => new THREE.InstancedMesh(grassGeo, m, grassCapacity));
 const grassCounts = [0, 0, 0];
-const grassPatchCount = isMobile ? 980 : 2250;
+const grassPatchCount = isMobile ? 5000 : 11000;
 for (let patch = 0; patch < grassPatchCount; patch++) {
   const cx = (Math.random() - 0.5) * 11000;
   const cz = (Math.random() - 0.5) * 11000;
@@ -781,8 +781,8 @@ for (let patch = 0; patch < grassPatchCount; patch++) {
   const centreDensity = forestDensity(cx, cz);
   // Open meadows favour larger patches; woodland clearings still get smaller ones.
   if (centreDensity > 0.82 && Math.random() < 0.78) continue;
-  const patchRadius = 5 + Math.random() * 13;
-  const tuftsInPatch = 22 + Math.floor(Math.random() * 24);
+  const patchRadius = 12 + Math.random() * 13;
+  const tuftsInPatch = 13 + Math.floor(Math.random() * 9);
   for (let j = 0; j < tuftsInPatch; j++) {
     if (grassCounts[0] + grassCounts[1] + grassCounts[2] >= grassCapacity) break;
     const angle = Math.random() * Math.PI * 2;
