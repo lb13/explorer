@@ -213,6 +213,11 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
 
   logs.count = lc; logEnds.count = ec; stumps.count = sc;
   fernA.count = fa; fernB.count = fb; pebbles.count = pc; mossPatches.count = mc;
+  // Draw distances (metres) used by the spatial chunker in render-utils.js.
+  for (const [mesh, dist] of [[logs, 900], [logEnds, 500], [stumps, 800], [fernA, 320], [fernB, 320], [pebbles, 260], [mossPatches, 240]]) {
+    mesh.userData.drawDistance = isMobile ? dist * 0.7 : dist;
+    mesh.userData.cellSize = 400;
+  }
   for (const mesh of [logs, logEnds, stumps, fernA, fernB, pebbles, mossPatches]) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = !isMobile && mesh !== fernA && mesh !== fernB;
