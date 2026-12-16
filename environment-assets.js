@@ -134,7 +134,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
   const pebbles = new THREE.InstancedMesh(pebbleGeo, rockMat, pebbleCount);
   const mossPatches = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), mossMat, isMobile ? 180 : 360);
   const dummy = new THREE.Object3D();
-  let lc = 0, ec = 0, sc = 0, fc = 0, pc = 0, mc = 0;
+  let lc = 0, ec = 0, sc = 0, fa = 0, fb = 0, pc = 0, mc = 0;
 
   // Fallen trunks and cut stumps are clustered in older woodland, away from the river edge.
   for (let i = 0; i < logCount + stumpCount; i++) {
@@ -183,8 +183,8 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
     dummy.rotation.set((rand() - 0.5) * 0.12, rand() * 6.28, (rand() - 0.5) * 0.12);
     dummy.scale.set(s, s, s);
     dummy.updateMatrix();
-    (rand() > 0.42 ? fernA : fernB).setMatrixAt(fc, dummy.matrix);
-    fc++;
+    if (rand() > 0.42) fernA.setMatrixAt(fa++, dummy.matrix);
+    else fernB.setMatrixAt(fb++, dummy.matrix);
   }
 
   for (let i = 0; i < pebbleCount; i++) {
@@ -212,12 +212,12 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
   }
 
   logs.count = lc; logEnds.count = ec; stumps.count = sc;
-  fernA.count = fc; fernB.count = fc; pebbles.count = pc; mossPatches.count = mc;
+  fernA.count = fa; fernB.count = fb; pebbles.count = pc; mossPatches.count = mc;
   for (const mesh of [logs, logEnds, stumps, fernA, fernB, pebbles, mossPatches]) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = !isMobile && mesh !== fernA && mesh !== fernB;
     mesh.receiveShadow = true;
     scene.add(mesh);
   }
-  return { barkMap, rockMap, mossMap, logCount: lc, stumpCount: sc, fernCount: fc, pebbleCount: pc };
+  return { barkMap, rockMap, mossMap, logCount: lc, stumpCount: sc, fernCount: fa + fb, pebbleCount: pc };
 }
