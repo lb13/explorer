@@ -14,7 +14,7 @@
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
 <body>
-<div id="overlay"><div id="panel"><div id="eyebrow">A QUIET PLACE TO WANDER</div><h1>WOODLAND</h1><p>An expansive 1.8 km woodland of rolling hills, meadows and a winding river. Take your time. There is nowhere you need to be.</p><button id="start">ENTER THE LANDSCAPE</button><div id="keys">W A S D · move &nbsp; SHIFT · run &nbsp; SPACE · jump<br>Mouse / right side of screen · look around</div><div id="loading">LOADING 3D WORLD…</div></div></div>
+<div id="overlay"><div id="panel"><div id="eyebrow">A QUIET PLACE TO WANDER</div><h1>WOODLAND</h1><p>A vast 2.8 km landscape of wooded ridges, open meadows, rocky slopes and a winding river. Take your time. There is nowhere you need to be.</p><button id="start">ENTER THE LANDSCAPE</button><div id="keys">W A S D · move &nbsp; SHIFT · run &nbsp; SPACE · jump<br>Mouse / right side of screen · look around</div><div id="loading">LOADING 3D WORLD…</div></div></div>
 <div id="touchui"><div id="lookzone"></div><div id="stick"><div id="nub"></div></div><div id="touchbuttons"><button id="run">RUN</button><button id="jump">JUMP</button></div></div>
 <div id="hud"><div id="brand">FIELD NOTES<b>EXPLORER 01</b></div><div id="stats">TEMPERATE LOWLAND<br><span id="clock">09:40</span> · CLEAR</div><div id="hint">WASD to wander · look around to explore</div></div>
 <script>
@@ -47,6 +47,12 @@ uniform float uTime; varying vec2 vUv;
 void main(){float a=vUv.x*2800.0,c=vUv.y*16.0;float flow=sin(a*.055-uTime*1.25+c*.14)+.35*sin(a*.17-uTime*2.1-c*.25);float fine=sin(a*.38-uTime*3.0+sin(c*.7+uTime)*1.2);float glint=smoothstep(.86,1.18,fine+flow*.18);float edge=abs(vUv.y-.5)*2.0;vec3 deep=vec3(.035,.15,.19),mid=vec3(.10,.31,.34),shall=vec3(.28,.48,.43);vec3 col=mix(mid,deep,smoothstep(.05,.9,edge));col=mix(col,shall,smoothstep(.72,1.0,edge)*.55);col+=vec3(.025,.055,.05)*flow;col=mix(col,vec3(.78,.86,.79),glint*.20);gl_FragColor=vec4(col,.94);}
 `});
 const water=new THREE.Mesh(wg,waterMat);scene.add(water);
+// Shallow, irregular margins give the river a softer transition into the land.
+const bankGeo=new THREE.BufferGeometry(),bankV=[],bankI=[];
+for(let i=0;i<points.length;i++){const p=points[i],t=curve.getTangentAt(i/(points.length-1)),n=new THREE.Vector3(-t.z,0,t.x).normalize();for(const side of [-1,1]){bankV.push(p.x+n.x*side*8.15,p.y-.025,p.z+n.z*side*8.15);const w=11.8+Math.sin(i*.17)*1.25;bankV.push(p.x+n.x*side*w,p.y-.11,p.z+n.z*side*w)}}
+for(let i=0;i<points.length-1;i++)for(let side=0;side<2;side++){const a=i*4+side*2;bankI.push(a,a+1,a+2,a+1,a+3,a+2)}
+bankGeo.setAttribute('position',new THREE.Float32BufferAttribute(bankV,3));bankGeo.setIndex(bankI);bankGeo.computeVertexNormals();
+const riverBanks=new THREE.Mesh(bankGeo,new THREE.MeshStandardMaterial({color:0x78846b,roughness:1,side:THREE.DoubleSide}));scene.add(riverBanks);
 const colliders=[],collisionGrid=new Map(),CELL=32;function addCollider(cx,cz,r){const item={x:cx,z:cz,r};const key=Math.floor(cx/CELL)+','+Math.floor(cz/CELL);if(!collisionGrid.has(key))collisionGrid.set(key,[]);collisionGrid.get(key).push(item)}
 const dummy=new THREE.Object3D(),treeCount=touch?5800:10500,trunkGeo=new THREE.CylinderGeometry(.18,.34,1,7),crownGeo=new THREE.IcosahedronGeometry(1,1);
 const trunkMeshes=barks.map(m=>new THREE.InstancedMesh(trunkGeo,m,treeCount));const crownMeshes=leaves.map(m=>new THREE.InstancedMesh(crownGeo,m,treeCount*3));[...trunkMeshes,...crownMeshes].forEach(o=>scene.add(o));
