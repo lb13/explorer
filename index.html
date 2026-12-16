@@ -50,8 +50,8 @@ addEventListener('unhandledrejection',e=>{let l=document.getElementById('loading
 <script type="module">
 import * as THREE from 'three';
 
-const touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
-const isMobile = touch;
+const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+const isMobile = matchMedia('(pointer: coarse)').matches || (hasTouch && !matchMedia('(pointer: fine)').matches);
 
 // ── Scene & renderer ──────────────────────────────────────────────
 const scene = new THREE.Scene();
@@ -450,7 +450,6 @@ for (let i = 0; i < deerCount; i++) {
     leg.position.set(lx, 0.28, lz);
     group.add(leg);
   }
-  // Place away from river and not too high
   let dx, dz, tries = 0;
   do {
     dx = (Math.random() - 0.5) * 2200;
@@ -481,18 +480,33 @@ const overlay = document.getElementById('overlay');
 const loading = document.getElementById('loading');
 loading.textContent = 'WORLD READY';
 
+function requestLock() {
+  if (renderer.domElement.requestPointerLock) {
+    renderer.domElement.requestPointerLock();
+  } else {
+    locked = true;
+    overlay.style.display = 'none';
+  }
+}
+
 document.getElementById('start').onclick = () => {
-  if (!touch && renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
-  else { locked = true; overlay.style.display = 'none'; }
+  requestLock();
 };
+
+// Also allow clicking the canvas to re-lock after Escape
+renderer.domElement.addEventListener('click', () => {
+  if (!locked && overlay.style.display === 'none') requestLock();
+});
 
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === renderer.domElement;
-  overlay.style.display = locked ? 'none' : 'grid';
+  if (locked) overlay.style.display = 'none';
+  else if (!hasTouch || !isMobile) overlay.style.display = 'grid';
 });
 
+// Mouse look — always available when pointer-locked (works on hybrid devices too)
 document.addEventListener('mousemove', e => {
-  if (locked && !touch) {
+  if (locked) {
     yaw -= e.movementX * 0.002;
     pitch = Math.max(-1.35, Math.min(1.35, pitch - e.movementY * 0.0017));
   }
@@ -504,9 +518,9 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => keys[e.code] = false);
 
-// Touch controls
+// Touch controls (only active on touch devices)
 let jx = 0, jy = 0, stickId = null, lookId = null, lx = 0, ly = 0;
-if (touch) {
+if (hasTouch) {
   const stick = document.getElementById('stick');
   const nub = document.getElementById('nub');
   stick.addEventListener('touchstart', e => {
@@ -522,7 +536,7 @@ if (touch) {
       const d = Math.min(40, Math.hypot(dx, dy));
       const a = Math.atan2(dy, dx);
       jx = Math.cos(a) * d / 40;
-      jy = Math.sin(a) * d / 40;
+      jy = Math.sin(a) * d / 40; // positive = down on screen
       nub.style.transform = `translate(${jx * 40}px,${jy * 40}px)`;
     }
   }, { passive: false });
@@ -565,13 +579,12 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.045);
   elapsed += dt;
 
-  // ── Day / night cycle (full ~24 min real-time ≈ one day) ──
-  const dayPhase = (elapsed * 0.012) % (Math.PI * 2); // slow cycle
+  // ── Day / night cycle ──
+  const dayPhase = (elapsed * 0.012) % (Math.PI * 2);
   const sunHeight = Math.sin(dayPhase - 0.4);
   const daylight = Math.max(0, sunHeight);
   const night = Math.max(0, -sunHeight);
 
-  // Sky & fog color
   const daySky = new THREE.Color(0x7a9a92);
   const duskSky = new THREE.Color(0xc48a5a);
   const nightSky = new THREE.Color(0x121c28);
@@ -585,7 +598,6 @@ function animate() {
   scene.fog.color.copy(skyCol);
   scene.fog.density = 0.00048 + night * 0.00035;
 
-  // Sun / moon intensity & position
   sun.intensity = 0.25 + daylight * 1.85;
   sun.color.setHex(daylight > 0.3 ? 0xffe8c8 : 0xffb070);
   hemi.intensity = 0.35 + daylight * 0.7;
@@ -599,8 +611,9 @@ function animate() {
   );
 
   // ── Movement ────────────────────────────────────────────────────
+  // mx: strafe (A/D), mz: forward/back (W/S) — positive mz = forward
   let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + jx;
-  let mz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0) + jy;
+  let mz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - jy; // -jy because touch down = positive jy
   let len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
 
@@ -614,6 +627,7 @@ function animate() {
   }
 
   const speed = (sprinting ? 11.5 : 5.8) * dt * (0.85 + stamina * 0.15);
+  // Forward vector when yaw=0 looks down -Z
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
 
@@ -694,24 +708,20 @@ function animate() {
   waterMat.uniforms.uTime.value = elapsed;
 
   // ── HUD ─────────────────────────────────────────────────────────
-  // Clock (accelerated day)
   const mins = Math.floor((6 * 60 + elapsed * 2.8) % 1440);
   document.getElementById('clock').textContent =
     String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
 
-  // Weather label based on time of day
   let weather = 'CLEAR';
   if (daylight < 0.05) weather = 'NIGHT';
   else if (daylight < 0.25) weather = mins < 420 || mins > 1080 ? 'DUSK' : 'DAWN';
   else if (daylight < 0.5) weather = 'OVERCAST';
   document.getElementById('weather').textContent = weather;
 
-  // Compass
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const di = Math.round(((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI / 4)) % 8;
   document.getElementById('compass').textContent = dirs[di];
 
-  // Stamina bar
   const stamEl = document.getElementById('stamina');
   const fill = document.getElementById('stamFill');
   if (sprinting || stamina < 0.98) {
@@ -721,7 +731,6 @@ function animate() {
     stamEl.style.opacity = '0';
   }
 
-  // Hide hint after a while
   if (hintTimer > 0) {
     hintTimer -= dt;
     if (hintTimer <= 0) document.getElementById('hint').style.opacity = '0';
