@@ -736,15 +736,22 @@ if (hasTouch) {
 // ── Animation loop ────────────────────────────────────────────────
 const clock = new THREE.Clock();
 let elapsed = 0;
+// Start at the device's current local wall-clock time. The browser applies
+// the user's timezone and daylight-saving rules automatically.
+const localNow = new Date();
+let worldMinutes = localNow.getHours() * 60 + localNow.getMinutes() + localNow.getSeconds() / 60;
 let hintTimer = 14;
 
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.045);
   elapsed += dt;
+  // One in-game day lasts about 9.2 real minutes (2.6 game minutes/second).
+  // It remains anchored to local time but advances continuously while playing.
+  worldMinutes = (worldMinutes + dt * 2.6) % 1440;
 
-  // Day / night
-  const dayPhase = (elapsed * 0.011) % (Math.PI * 2);
+  // Day / night: align 06:00 local time with the existing dawn phase.
+  const dayPhase = (((worldMinutes - 360) / 1440) * Math.PI * 2 + Math.PI * 2) % (Math.PI * 2);
   const sunHeight = Math.sin(dayPhase - 0.4);
   const daylight = Math.max(0, sunHeight);
   const night = Math.max(0, -sunHeight);
@@ -867,7 +874,7 @@ function animate() {
 
   document.getElementById('coords').textContent = 'X ' + Math.round(x) + ' · Y ' + Math.round(heightAt(x, z)) + ' · Z ' + Math.round(z);
 
-  const mins = Math.floor((6 * 60 + elapsed * 2.6) % 1440);
+  const mins = Math.floor(worldMinutes);
   document.getElementById('clock').textContent =
     String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
 
