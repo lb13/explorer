@@ -736,10 +736,10 @@ camera.rotation.set(pitch, yaw, 0);
 // Camera-mounted spotlight: a real dynamic light that follows the player's gaze.
 // Shadow casting is intentionally disabled to keep the extra light inexpensive on mobile.
 const torch = new THREE.SpotLight(0xffe7b2, 145, 58, Math.PI / 7.2, 0.62, 1.55);
-torch.position.set(0, 0, 0);
+torch.position.copy(camera.position);
 torch.castShadow = false;
 torch.visible = false;
-camera.add(torch);
+scene.add(torch);
 const torchTarget = new THREE.Object3D();
 scene.add(torchTarget);
 torch.target = torchTarget;
@@ -996,6 +996,7 @@ function animate() {
 
   if (torchOn) {
     camera.getWorldDirection(_torchDirection);
+    torch.position.copy(camera.position);
     torchTarget.position.copy(camera.position).addScaledVector(_torchDirection, 32);
   }
 
