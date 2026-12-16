@@ -63,11 +63,13 @@ transformed.z += cos(treeWorld.z * 0.026 + uTreeWind * 0.83) * 0.10 * treeFlex;
   };
 }
 
-export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity, addCollider, isMobile }) {
+export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity, biomeAt, addCollider, isMobile }) {
   const random = rng(481516);
-  const total = isMobile ? 240 : 520;
+  // Cover a much larger portion of the 12 km world while staying performant
+  const total = isMobile ? 380 : 900;
   const oakTarget = Math.floor(total * 0.56);
   const birchTarget = total - oakTarget;
+  const spread = isMobile ? 5200 : 7200;
 
   const oakBark = new THREE.MeshStandardMaterial({ map: makeBarkTexture(THREE), color: 0xc3a987, roughness: 0.98 });
   const birchBark = new THREE.MeshStandardMaterial({ map: makeBarkTexture(THREE, true), color: 0xf0eee0, roughness: 0.94 });
@@ -97,18 +99,22 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
   let oakPlaced = 0, birchPlaced = 0, attempts = 0;
   const locations = [];
 
-  while ((oakPlaced < oakTarget || birchPlaced < birchTarget) && attempts < total * 35) {
+  while ((oakPlaced < oakTarget || birchPlaced < birchTarget) && attempts < total * 40) {
     attempts++;
-    const x = (random() - 0.5) * 3200;
-    const z = (random() - 0.5) * 3200;
-    if (Math.abs(x - riverX(z)) < 38) continue;
+    const x = (random() - 0.5) * spread;
+    const z = (random() - 0.5) * spread;
+    if (Math.abs(x - riverX(z)) < 42) continue;
     const ground = heightAt(x, z);
-    if (ground < 2 || ground > 31) continue;
+    if (ground < 1.5 || ground > 34) continue;
+    const biome = biomeAt ? biomeAt(x, z) : 'temperate';
+    if (biome === 'coast' || biome === 'alpine') continue;
     const density = forestDensity(x, z);
-    if (density < 0.38 || random() > density + 0.12) continue;
-    if (locations.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 145)) continue;
-
+    if (density < 0.32 || random() > density + 0.15) continue;
+    // Prefer temperate / pinewood / highlands for oaks; birch more flexible
     const isOak = oakPlaced < oakTarget && (birchPlaced >= birchTarget || random() < 0.56);
+    if (isOak && (biome === 'heath' || biome === 'wetlands') && random() < 0.55) continue;
+    if (locations.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 180)) continue;
+
     const height = isOak ? 10 + random() * 7 : 12 + random() * 8;
     const width = isOak ? 0.95 + random() * 0.55 : 0.48 + random() * 0.26;
     const yaw = random() * Math.PI * 2;
