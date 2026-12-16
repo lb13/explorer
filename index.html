@@ -65,9 +65,9 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x6a8a82);
 scene.fog = new THREE.FogExp2(0x6a8a82, 0.00048);
 
-const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 4800);
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 6800);
 const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.35 : 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.7 : 2.25));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMappingExposure = 1.12;
@@ -125,16 +125,16 @@ function updateFoliageWind(t) { for (const m of windMaterials) if (m.userData.wi
 
 // Procedural ground texture with more variation
 const soilCanvas = document.createElement('canvas');
-soilCanvas.width = soilCanvas.height = 512;
+soilCanvas.width = soilCanvas.height = 1024;
 const sctx = soilCanvas.getContext('2d');
 sctx.fillStyle = '#6a7854';
-sctx.fillRect(0, 0, 512, 512);
-for (let i = 0; i < 110000; i++) {
+sctx.fillRect(0, 0, 1024, 1024);
+for (let i = 0; i < 260000; i++) {
   const v = 48 + Math.random() * 90;
   sctx.fillStyle = `rgba(${Math.floor(v * 0.72)},${Math.floor(v)},${Math.floor(v * 0.52)},${Math.random() * 0.22})`;
   const r = 0.35 + Math.random() * 2.6;
   sctx.beginPath();
-  sctx.arc(Math.random() * 512, Math.random() * 512, r, 0, Math.PI * 2);
+  sctx.arc(Math.random() * 1024, Math.random() * 1024, r, 0, Math.PI * 2);
   sctx.fill();
 }
 const soilTex = new THREE.CanvasTexture(soilCanvas);
@@ -142,12 +142,15 @@ soilTex.wrapS = soilTex.wrapT = THREE.RepeatWrapping;
 soilTex.repeat.set(160, 160);
 soilTex.colorSpace = THREE.SRGBColorSpace;
 groundMat.map = soilTex;
+groundMat.bumpMap = soilTex;
+groundMat.bumpScale = 0.12;
+groundMat.roughness = 1;
 groundMat.color.set(0xffffff);
 groundMat.needsUpdate = true;
 
 // ── Terrain — more dramatic mountains, valleys, rolling hills ─────
 const SIZE = 12000;
-const SEG = isMobile ? 420 : 680;
+const SEG = isMobile ? 540 : 900;
 
 function heightAt(x, z) {
   // Broad rolling base
@@ -167,8 +170,9 @@ function heightAt(x, z) {
   const valley1 = -14 * Math.exp(-((x - 40) ** 2 / 18000 + (z + 50) ** 2 / 420000));
   const valley2 = -9 * Math.exp(-((x + 300) ** 2 / 25000 + (z - 200) ** 2 / 80000));
   // Fine detail
-  const detail = 1.1 * Math.sin(x * 0.04) * Math.cos(z * 0.035) +
-                 0.6 * Math.sin(x * 0.09 + z * 0.07);
+  const detail = 1.8 * Math.sin(x * 0.04) * Math.cos(z * 0.035) +
+                 0.95 * Math.sin(x * 0.09 + z * 0.07) +
+                 0.48 * Math.sin(x * 0.19 + Math.cos(z * 0.13)) * Math.cos(z * 0.17);
   const northRange = 58 * Math.exp(-((z + 4050 + 260 * Math.sin(x * 0.0012)) ** 2) / 210000) * (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(x * 0.0017 + 0.8)));
   const westRange = 43 * Math.exp(-((x + 3900 + 300 * Math.sin(z * 0.001)) ** 2) / 170000) * (0.4 + 0.6 * (0.5 + 0.5 * Math.cos(z * 0.0014)));
   const southeastRange = 38 * Math.exp(-(((x - 3000) ** 2) / 240000 + ((z - 3600) ** 2) / 800000));
