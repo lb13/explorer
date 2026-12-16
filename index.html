@@ -11,7 +11,14 @@
 #brand b{display:block;font-size:17px;font-weight:500;letter-spacing:.1em;margin-top:3px}
 #stats{position:absolute;right:18px;top:17px;text-align:right;font-size:10px;letter-spacing:.14em;line-height:1.75;opacity:.9}
 #coords{font-variant-numeric:tabular-nums;letter-spacing:.06em;color:#e2dfc9}
-#compass{position:absolute;left:50%;top:18px;transform:translateX(-50%);font-size:11px;letter-spacing:.18em;opacity:.75}
+#compass{position:absolute;left:50%;top:14px;transform:translateX(-50%);width: min(300px, 72vw);height:34px;overflow:hidden;opacity:.9;mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+ #compass-track{position:absolute;left:50%;top:0;height:100%;will-change:transform}
+ .compass-tick{position:absolute;top:0;width:1px;height:8px;background:#e2dfc9a8;transform:translateX(-.5px)}
+ .compass-tick.mid{height:12px;background:#e2dfc9d0}
+ .compass-tick.major{height:17px;background:#f0ebe0}
+ .compass-label{position:absolute;top:18px;transform:translateX(-50%);font-size:9px;line-height:11px;letter-spacing:.12em;color:#e2dfc9;white-space:nowrap}
+ #compass-marker{position:absolute;left:50%;top:0;width:2px;height:21px;background:#d4dcb8;transform:translateX(-1px);box-shadow:0 0 7px #d4dcb866}
+ #compass-marker:after{content:"";position:absolute;left:-3px;top:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid #d4dcb8}
 #hint{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);font-size:11px;background:#0e1612b0;border:1px solid #ffffff18;border-radius:28px;padding:9px 16px;white-space:nowrap;transition:opacity .6s}
 #stamina{position:absolute;left:50%;bottom:58px;transform:translateX(-50%);width:140px;height:4px;background:#0e161280;border-radius:2px;overflow:hidden;opacity:0;transition:opacity .3s}
 #stamina>div{height:100%;width:100%;background:#c8d4a8;transition:width .1s linear}
@@ -39,7 +46,7 @@ button{border:0;border-radius:28px;padding:13px 24px;background:#d4dcb8;color:#1
 <div id="touchui"><div id="lookzone"></div><div id="stick"><div id="nub"></div></div><div id="touchbuttons"><button id="run">RUN</button><button id="jump">JUMP</button><button id="torchTouch" aria-pressed="false">TORCH</button></div></div><button id="torchToggle" aria-pressed="false" title="Toggle torch (F)">TORCH · OFF</button><button id="audioToggle" aria-pressed="true" title="Toggle ambient sound">SOUND · ON</button>
 <div id="hud">
   <div id="brand">FIELD JOURNAL<b>EXPLORER</b></div>
-  <div id="compass">N</div>
+  <div id="compass" aria-label="Heading compass"><div id="compass-track"></div><div id="compass-marker"></div></div>
   <div id="stats"><span id="weather">CLEAR</span><br><span id="clock">06:40</span><br><span id="coords">X 0000 · Y 000 · Z 0000</span></div>
   <div id="stamina"><div id="stamFill"></div></div>
   <div id="hint">WASD to move · F to toggle torch · mouse to look · ESC to pause</div>
@@ -1068,6 +1075,24 @@ if (hasTouch) {
   hold('jump', 'Space'); hold('run', 'ShiftLeft');
 }
 
+// Build a repeating 360° compass tape so the heading can scroll continuously.
+const compassTrack = document.getElementById('compass-track');
+const compassDirections = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+for (let bearing = -360; bearing <= 720; bearing += 5) {
+  const tick = document.createElement('div');
+  const major = bearing % 45 === 0;
+  tick.className = 'compass-tick' + (major ? ' major' : bearing % 15 === 0 ? ' mid' : '');
+  tick.style.left = (bearing * 2.4) + 'px';
+  compassTrack.appendChild(tick);
+  if (major) {
+    const label = document.createElement('div');
+    label.className = 'compass-label';
+    label.style.left = (bearing * 2.4) + 'px';
+    label.textContent = compassDirections[((bearing / 45) % 8 + 8) % 8];
+    compassTrack.appendChild(label);
+  }
+}
+
 // ── Animation loop ────────────────────────────────────────────────
 const clock = new THREE.Clock();
 let elapsed = 0;
@@ -1240,9 +1265,8 @@ function animate() {
   else if (daylight < 0.5) weather = 'OVERCAST';
   document.getElementById('weather').textContent = weather;
 
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  const di = Math.round(((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) / (Math.PI / 4)) % 8;
-  document.getElementById('compass').textContent = dirs[di];
+  const heading = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) * 180 / Math.PI;
+  document.getElementById('compass-track').style.transform = 'translate3d(' + (-heading * 2.4) + 'px,0,0)';
 
   const stamEl = document.getElementById('stamina');
   const fill = document.getElementById('stamFill');
