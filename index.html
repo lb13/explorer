@@ -520,7 +520,7 @@ for (const m of grassMats) {
   m.onBeforeCompile = shader => {
     shader.uniforms.uGrassTime = { value: 0 };
     m.userData.grassShader = shader;
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\\nuniform float uGrassTime;');
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uGrassTime;');
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
 vec4 grassWorld = instanceMatrix * vec4(transformed, 1.0);
