@@ -158,7 +158,7 @@ starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPosit
 starGeometry.setAttribute('size', new THREE.Float32BufferAttribute(starSizes, 1));
 const starMaterial = new THREE.PointsMaterial({
   color: 0xd9e8f4, size: 2.0, sizeAttenuation: false,
-  transparent: true, opacity: 0, depthWrite: false, depthTest: true,
+  transparent: true, opacity: 0, depthWrite: false, depthTest: true, fog: false,
   blending: THREE.AdditiveBlending
 });
 const starField = new THREE.Points(starGeometry, starMaterial);
