@@ -31,7 +31,7 @@ scene.add(new THREE.HemisphereLight(0xdce9e5,0x56614a,1.4));const sun=new THREE.
 const material=(c,r=.95)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
 const groundMat=material(0x657c50),barks=[0x594737,0x66503b,0x514638].map(c=>material(c)),leaves=[0x526d42,0x617c49,0x718553,0x435f3e,0x7b8752].map(c=>material(c));
 const SIZE=520,SEG=touch?100:150;
-function heightAt(x,z){return 5*Math.sin(x*.012+1.2)*Math.cos(z*.01)+3.2*Math.sin((x+z)*.021)+1.8*Math.cos(x*.035-z*.018)+8*Math.exp(-((x+115)**2/4800+(z-85)**2/8500))+6*Math.exp(-((x-150)**2/6000+(z+120)**2/5000)-3*Math.exp(-((x-15)**2/7000+(z+20)**2/11000));}
+function heightAt(x,z){return 5*Math.sin(x*.012+1.2)*Math.cos(z*.01)+3.2*Math.sin((x+z)*.021)+1.8*Math.cos(x*.035-z*.018)+8*Math.exp(-((x+115)**2/4800+(z-85)**2/8500))+6*Math.exp(-((x-150)**2/6000+(z+120)**2/5000))-3*Math.exp(-((x-15)**2/7000+(z+20)**2/11000));}
 const terrainGeo=new THREE.PlaneGeometry(SIZE,SIZE,SEG,SEG);terrainGeo.rotateX(-Math.PI/2);const pp=terrainGeo.attributes.position;for(let i=0;i<pp.count;i++)pp.setY(i,heightAt(pp.getX(i),pp.getZ(i)));terrainGeo.computeVertexNormals();const terrain=new THREE.Mesh(terrainGeo,groundMat);terrain.receiveShadow=true;scene.add(terrain);
 function riverX(z){return 25+42*Math.sin(z*.009)+18*Math.sin(z*.021+1.1)}
 const points=[];for(let z=-260;z<=260;z+=4){let x=riverX(z);points.push(new THREE.Vector3(x,heightAt(x,z)+.2,z))}
