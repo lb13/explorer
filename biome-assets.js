@@ -161,8 +161,8 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
   sample('coast', counts.dune, (x,z,y,r) => {
     if (x < 4750 || x > 5350 || y > 1 || r() < 0.22) return false;
     const s=0.65+r()*1.15;
-    // The beach is a separate plane at -3.8m; place dune grass on its visible surface.
-    dummy.position.set(x,-3.72,z); dummy.scale.set(s,s,s);
+    // Ground height here; the game snaps it onto the rendered beach afterwards.
+    dummy.position.set(x,y+0.05,z); dummy.scale.set(s,s,s);
     dummy.rotation.set((r()-0.5)*0.22,r()*6.28,(r()-0.5)*0.22);
     dummy.updateMatrix(); dune.setMatrixAt(dc++,dummy.matrix); return true;
   });

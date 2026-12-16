@@ -62,7 +62,7 @@ import { buildTreeSpecies, updateTreeWind } from './tree-assets.js';
 import { buildWildlife, updateWildlife } from './wildlife.js';
 import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
-import { createAtmosphere } from './atmosphere.js';
+import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
 import { createGrassField } from './grass-field.js';
 import { chunkInstancedMeshes, updateChunkVisibility, addFoliageShading } from './render-utils.js';
 
@@ -295,6 +295,73 @@ function analyticHeight(x, z) {
   return THREE.MathUtils.lerp(base, -5.5, coast);
 }
 
+// ── River course and water level ──────────────────────────────────
+function riverX(z) {
+  return -420 + 650 * Math.sin(z * 0.00072) + 210 * Math.sin(z * 0.0019 + 1.3) + 75 * Math.sin(z * 0.004);
+}
+function riverSlopeX(z) {
+  return 650 * 0.00072 * Math.cos(z * 0.00072) + 210 * 0.0019 * Math.cos(z * 0.0019 + 1.3) + 75 * 0.004 * Math.cos(z * 0.004);
+}
+// The old profile forced the water to only ever descend from one end, which
+// left it buried under the land for ~96% of its length. This erosion-style
+// profile follows the smoothed local low ground along the course (±100 m) and
+// never sits above it; the terrain is then carved into a channel and valley.
+const RIVER_Z0 = -5600, RIVER_STEP = 10, RIVER_SAMPLES = 1121;
+const riverLevels = (() => {
+  const target = [];
+  for (let i = 0; i < RIVER_SAMPLES; i++) {
+    const z = RIVER_Z0 + i * RIVER_STEP;
+    target.push(analyticHeight(riverX(z), z) - 1.2);
+  }
+  const win = 10, smoothWin = 12;
+  const lows = target.map((_, i) => {
+    let m = Infinity;
+    for (let k = -win; k <= win; k++) { const j = i + k; if (j >= 0 && j < RIVER_SAMPLES) m = Math.min(m, target[j]); }
+    return m;
+  });
+  return lows.map((_, i) => {
+    let a = 0, n = 0;
+    for (let k = -smoothWin; k <= smoothWin; k++) { const j = i + k; if (j >= 0 && j < RIVER_SAMPLES) { a += lows[j]; n++; } }
+    return Math.min(a / n, target[i]);
+  });
+})();
+function riverLevelAt(z) {
+  const f = THREE.MathUtils.clamp((z - RIVER_Z0) / RIVER_STEP, 0, RIVER_SAMPLES - 1.001);
+  const i = Math.floor(f);
+  return riverLevels[i] + (riverLevels[i + 1] - riverLevels[i]) * (f - i);
+}
+// Perpendicular distance from the river centre line (good for gentle curves).
+function riverDistanceAt(x, z) {
+  const m = riverSlopeX(z);
+  return Math.abs(x - riverX(z)) / Math.sqrt(1 + m * m);
+}
+// Cross-section: ~1 m deep bed, gravel banks, then valley walls at ~1:2.2.
+function riverCarve(x, z, h) {
+  const d = riverDistanceAt(x, z);
+  if (d > 120) return h;
+  const w = riverLevelAt(z);
+  let bed;
+  if (d < 10) bed = w - 1.0;
+  else if (d < 17) bed = w - 1.0 + THREE.MathUtils.smoothstep(d, 10, 17) * 1.55;
+  else bed = w + 0.55 + (d - 17) * 0.45;
+  if (bed >= h) return h;
+  // Soft minimum so the valley lip blends into the land rather than creasing.
+  const k = 1.5, diff = h - bed;
+  return bed - (diff < k ? (k - diff) * (k - diff) / (4 * k) : 0);
+}
+
+// The rendered land: the analytic shape, with the eastern coast shelving into a
+// real beach that runs down below sea level (it used to be a flat plane
+// floating ~1.5 m above the ground).
+const SEA_LEVEL = -5.34;
+function renderedHeight(x, z) {
+  const h = riverCarve(x, z, analyticHeight(x, z));
+  if (x < 4450) return h;
+  // Dry sand down to the waterline (~x 5395), then the seabed drops away quickly.
+  const beach = -2.0 - 3.3 * THREE.MathUtils.smoothstep(x, 4700, 5400) - 4.2 * THREE.MathUtils.smoothstep(x, 5380, 5700);
+  return THREE.MathUtils.lerp(h, Math.min(h, beach), THREE.MathUtils.smoothstep(x, 4450, 4750));
+}
+
 function biomeAt(x, z) {
   if (x > 4450) return 'coast';
   if (z < -3150 || (x < -3300 && z < 800)) return 'alpine';
@@ -331,17 +398,25 @@ terrainGeo.rotateX(-Math.PI / 2);
 const pos = terrainGeo.attributes.position;
 const terrainHeights = new Float32Array(pos.count);
 for (let i = 0; i < pos.count; i++) {
-  const h = analyticHeight(pos.getX(i), pos.getZ(i));
+  const h = renderedHeight(pos.getX(i), pos.getZ(i));
   pos.setY(i, h);
   terrainHeights[i] = h;
 }
 terrainGeo.computeVertexNormals();
 const TERRAIN_STEP = SIZE / SEG;
-// Exact height of the rendered terrain: interpolates the same two triangles
-// per grid quad that PlaneGeometry emits (a,b,d) and (b,c,d).
+// Height used by the game. During world generation it is the original
+// analytic shape, so every placement decision (and therefore every seeded
+// random draw) is unchanged and the persistent world keeps its layout.
+// Once generation is done, objects are snapped onto the rendered ground and
+// heightAt switches to the exact height of the rendered triangles.
+let useRenderedHeight = false;
 function heightAt(x, z) {
+  return useRenderedHeight ? meshHeight(x, z) : analyticHeight(x, z);
+}
+// Interpolates the same two triangles per grid quad that PlaneGeometry emits.
+function meshHeight(x, z) {
   const fx = (x + SIZE / 2) / TERRAIN_STEP, fz = (z + SIZE / 2) / TERRAIN_STEP;
-  if (fx < 0 || fz < 0 || fx >= SEG || fz >= SEG) return analyticHeight(x, z);
+  if (fx < 0 || fz < 0 || fx >= SEG || fz >= SEG) return renderedHeight(x, z);
   const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz;
   const row = SEG + 1, a = iz * row + ix;
   const ha = terrainHeights[a], hb = terrainHeights[a + row], hc = terrainHeights[a + row + 1], hd = terrainHeights[a + 1];
@@ -351,6 +426,7 @@ function heightAt(x, z) {
 // Elevation- and slope-aware colour variation gives the land a more natural material read.
 const terrainNormals = terrainGeo.attributes.normal;
 const terrainColours = new Float32Array(pos.count * 3);
+const riverBankColour = new THREE.Color(0x6b6553);
 const lowLand = new THREE.Color(0x596b45), meadow = new THREE.Color(0x71805a), highLand = new THREE.Color(0x77796b), rockLand = new THREE.Color(0x625f55);
 for (let i = 0; i < pos.count; i++) {
   const h = pos.getY(i), slope = 1 - Math.max(0, terrainNormals.getY(i));
@@ -363,6 +439,9 @@ for (let i = 0; i < pos.count; i++) {
   else if (biome === "coast") c.lerp(new THREE.Color(0xb2a47c), 0.82);
   else if (biome === "highlands") c.lerp(new THREE.Color(0x73745d), 0.38);
   c.lerp(rockLand, THREE.MathUtils.smoothstep(slope, 0.28, 0.82) * 0.62);
+  const riverD = riverDistanceAt(pos.getX(i), pos.getZ(i));
+  if (riverD < 26) c.lerp(riverBankColour, (1 - THREE.MathUtils.smoothstep(riverD, 12, 26)) * 0.75);
+  if (biome === "coast") c.multiplyScalar(1 - 0.32 * (1 - THREE.MathUtils.smoothstep(h, SEA_LEVEL - 0.2, SEA_LEVEL + 0.9)));
   const variation = 0.94 + 0.06 * Math.sin(pos.getX(i)*0.018 + pos.getZ(i)*0.013);
   terrainColours[i*3] = c.r * variation; terrainColours[i*3+1] = c.g * variation; terrainColours[i*3+2] = c.b * variation;
 }
@@ -399,41 +478,13 @@ const grassField = createGrassField(THREE, {
   terrainSize: SIZE, terrainSegments: SEG, isMobile
 });
 
-// ── River — forced downhill flow ──────────────────────────────────
-function riverX(z) {
-  return -420 + 650 * Math.sin(z * 0.00072) + 210 * Math.sin(z * 0.0019 + 1.3) + 75 * Math.sin(z * 0.004);
-}
-
-// Sample terrain along path then force non-increasing elevation
+// ── River ─────────────────────────────────────────────────────────
+// The water level profile (riverLevelAt) is computed before the terrain is
+// built and the rendered terrain is carved to hold it; see riverProfile above.
 const riverPts = [];
-const rawHeights = [];
-for (let z = -5600; z <= 5600; z += 10) {
-  const x = riverX(z);
-  rawHeights.push(heightAt(x, z));
-  riverPts.push(new THREE.Vector3(x, 0, z)); // y filled later
-}
-// Force downhill: start from high end and only allow decrease (or tiny rise for natural look)
-let maxH = -Infinity;
-for (const h of rawHeights) if (h > maxH) maxH = h;
-// Decide flow direction: higher average at negative-z end → flow toward +z
-const avgStart = rawHeights.slice(0, 40).reduce((a, b) => a + b, 0) / 40;
-const avgEnd = rawHeights.slice(-40).reduce((a, b) => a + b, 0) / 40;
-const flowPositiveZ = avgStart >= avgEnd;
-
-let riverH = flowPositiveZ ? maxH + 2 : maxH + 2;
-if (flowPositiveZ) {
-  for (let i = 0; i < riverPts.length; i++) {
-    // Soft drop + never climb above previous
-    const target = rawHeights[i] - 0.8;
-    riverH = Math.min(riverH - 0.012, target);
-    riverPts[i].y = riverH + 0.12;
-  }
-} else {
-  for (let i = riverPts.length - 1; i >= 0; i--) {
-    const target = rawHeights[i] - 0.8;
-    riverH = Math.min(riverH - 0.012, target);
-    riverPts[i].y = riverH + 0.12;
-  }
+for (let i = 0; i < RIVER_SAMPLES; i++) {
+  const z = RIVER_Z0 + i * RIVER_STEP;
+  riverPts.push(new THREE.Vector3(riverX(z), riverLevels[i], z));
 }
 
 const curve = new THREE.CatmullRomCurve3(riverPts);
@@ -458,11 +509,31 @@ waterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
 waterGeo.setIndex(indices);
 waterGeo.computeVertexNormals();
 
+// Water surfaces reflect the same sky the dome shows and sit in the same haze.
+const WATER_LIGHT_GLSL = `
+${ATMOSPHERE_GLSL}
+uniform vec3 uSunDisk;
+vec3 waterShade(vec3 body, vec3 worldPos, vec3 N, float sparkle) {
+  vec3 viewVec = worldPos - cameraPosition;
+  vec3 V = normalize(viewVec);
+  vec3 R = reflect(V, N);
+  R.y = abs(R.y);
+  float fres = 0.02 + 0.98 * pow(1.0 - max(dot(-V, N), 0.0), 5.0);
+  // Slightly darkened: real water also mirrors banks and trees, not only open sky.
+  vec3 sky = mix(atmoScatter(R), uZenith, pow(clamp(R.y, 0.0, 1.0), 0.5)) * 0.78;
+  float sunAmt = max(dot(R, uSunDir), 0.0);
+  vec3 spec = uSunDisk * (pow(sunAmt, 600.0) * 9.0 + pow(sunAmt, 60.0) * 0.35 * sparkle);
+  vec3 col = mix(body, sky, fres) + spec;
+  return mix(col, atmoScatter(V), atmoFogAmount(viewVec));
+}
+`;
+const waterUniforms = extra => ({ ...extra, ...atmosphere.uniforms });
+
 const waterMat = new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
   transparent: true,
   depthWrite: false,
-  uniforms: { uTime: { value: 0 }, uDaylight: { value: 1 } },
+  uniforms: waterUniforms({ uTime: { value: 0 }, uDaylight: { value: 1 } }),
   vertexShader: `
     uniform float uTime;
     varying vec2 vUv;
@@ -485,6 +556,7 @@ const waterMat = new THREE.ShaderMaterial({
     uniform float uDaylight;
     varying vec2 vUv;
     varying vec3 vWorld;
+    ${WATER_LIGHT_GLSL}
     void main() {
       float edge = abs(vUv.y - 0.5) * 2.0;
       float along = vUv.x * 11200.0;
@@ -501,42 +573,25 @@ const waterMat = new THREE.ShaderMaterial({
       vec3 col = mix(mid, deep, smoothstep(0.0, 0.94, edge));
       col = mix(col, shallow, smoothstep(0.72, 1.0, edge) * 0.5);
       col += vec3(0.018, 0.045, 0.04) * rippleA;
-      col = mix(col, vec3(0.72, 0.84, 0.78), glint * (0.08 + uDaylight * 0.22));
-      col = mix(col, vec3(0.69, 0.78, 0.68), foam * 0.58);
+      float light = 0.12 + 0.88 * uDaylight;
+      col *= light;
+      col = mix(col, vec3(0.69, 0.78, 0.68) * light, foam * 0.58);
+      vec3 N = normalize(vec3(rippleA * 0.05 + rippleC * 0.035, 1.0, rippleB * 0.06));
+      col = waterShade(col, vWorld, N, glint);
       gl_FragColor = vec4(col, 0.97);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }
   `
 });
 const water = new THREE.Mesh(waterGeo, waterMat);
 scene.add(water);
 
-// River banks
-const bankV = [], bankI = [];
-for (let i = 0; i < riverPts.length; i++) {
-  const p = riverPts[i];
-  const t = curve.getTangentAt(i / (riverPts.length - 1));
-  const n = new THREE.Vector3(-t.z, 0, t.x).normalize();
-  for (const side of [-1, 1]) {
-    bankV.push(p.x + n.x * side * 10.2, p.y - 0.04, p.z + n.z * side * 10.2);
-    const w = 21 + Math.sin(i * 0.14) * 2.2;
-    bankV.push(p.x + n.x * side * w, p.y - 0.14, p.z + n.z * side * w);
-  }
-}
-for (let i = 0; i < riverPts.length - 1; i++) {
-  for (let side = 0; side < 2; side++) {
-    const a = i * 4 + side * 2;
-    bankI.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-  }
-}
-const bankGeo = new THREE.BufferGeometry();
-bankGeo.setAttribute('position', new THREE.Float32BufferAttribute(bankV, 3));
-bankGeo.setIndex(bankI);
-bankGeo.computeVertexNormals();
-scene.add(new THREE.Mesh(bankGeo, mat(0x6a7660, 1.0)));
+// (River banks are now carved into the terrain and coloured there.)
 
 // ── Coastline & sea ────────────────────────────────────────────────
 const oceanMat = new THREE.ShaderMaterial({
-  uniforms: { uTime: { value: 0 }, uDaylight: { value: 1 } },
+  uniforms: waterUniforms({ uTime: { value: 0 }, uDaylight: { value: 1 } }),
   vertexShader: `
     uniform float uTime;
     varying vec2 vUv;
@@ -545,8 +600,11 @@ const oceanMat = new THREE.ShaderMaterial({
     void main() {
       vUv = uv;
       vec3 p = position;
-      float w1 = sin(p.x * 0.012 + uTime * 0.42) * 0.42;
-      float w2 = sin(p.y * 0.019 - uTime * 0.31 + p.x * 0.006) * 0.24;
+      // Swell builds offshore; near the beach the surface stays close to sea level
+      // so troughs never expose the seabed (the surf foam marks the waterline).
+      float offshore = 0.12 + 0.88 * smoothstep(5420.0, 5900.0, (modelMatrix * vec4(position, 1.0)).x);
+      float w1 = sin(p.x * 0.012 + uTime * 0.42) * 0.42 * offshore;
+      float w2 = sin(p.y * 0.019 - uTime * 0.31 + p.x * 0.006) * 0.24 * offshore;
       float w3 = sin(p.x * 0.043 + p.y * 0.037 + uTime * 0.7) * 0.075;
       p.z += w1 + w2 + w3;
       vec4 world = modelMatrix * vec4(p, 1.0);
@@ -565,6 +623,7 @@ const oceanMat = new THREE.ShaderMaterial({
     varying vec2 vUv;
     varying vec3 vWorld;
     varying vec3 vNormal;
+    ${WATER_LIGHT_GLSL}
     void main() {
       vec3 viewDir = normalize(cameraPosition - vWorld);
       float fresnel = pow(1.0 - max(dot(normalize(vNormal), viewDir), 0.0), 3.0);
@@ -577,15 +636,19 @@ const oceanMat = new THREE.ShaderMaterial({
       vec3 colour = mix(deep, blue, 0.45 + broad * 0.12);
       colour = mix(colour, vec3(0.28, 0.43, 0.42), fresnel * (0.25 + uDaylight * 0.42));
       colour += vec3(0.48, 0.62, 0.57) * sparkle * (0.025 + uDaylight * 0.12);
-      colour = mix(colour, vec3(0.025, 0.06, 0.08), (1.0-uDaylight)*0.32);
+      colour *= 0.12 + 0.88 * uDaylight;
+      vec3 N = normalize(vec3(cross * 0.03 + fine * 0.02, 1.0, broad * 0.03 + fine * 0.015));
+      colour = waterShade(colour, vWorld, N, sparkle);
       gl_FragColor = vec4(colour, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }
   `
 });
-const oceanGeo = new THREE.PlaneGeometry(2600, 12500, 100, 260);
+const oceanGeo = new THREE.PlaneGeometry(3600, 12500, 140, 260);
 const ocean = new THREE.Mesh(oceanGeo, oceanMat);
 ocean.rotation.x = -Math.PI / 2;
-ocean.position.set(6900, -5.34, 0);
+ocean.position.set(7100, SEA_LEVEL, 0);
 scene.add(ocean);
 
 // A broken, translucent surf line where the low coast meets the sea.
@@ -593,11 +656,13 @@ const shoreFoamMat = new THREE.ShaderMaterial({
   transparent: true,
   depthWrite: false,
   side: THREE.DoubleSide,
-  uniforms: { uTime: { value: 0 }, uDaylight: { value: 1 } },
+  uniforms: waterUniforms({ uTime: { value: 0 }, uDaylight: { value: 1 } }),
   vertexShader: `
     varying vec2 vUv;
+    varying vec3 vWorld;
     void main() {
       vUv = uv;
+      vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
     }
   `,
@@ -605,6 +670,8 @@ const shoreFoamMat = new THREE.ShaderMaterial({
     uniform float uTime;
     uniform float uDaylight;
     varying vec2 vUv;
+    varying vec3 vWorld;
+    ${ATMOSPHERE_GLSL}
     void main() {
       float along = vUv.y * 11800.0;
       float drift = sin(along * 0.012 + uTime * 0.42) * 0.035
@@ -614,17 +681,20 @@ const shoreFoamMat = new THREE.ShaderMaterial({
       float foam = (1.0 - smoothstep(0.018, 0.12, band)) * smoothstep(-0.1, 0.5, broken);
       float wisps = smoothstep(0.55, 0.95, sin(along * 0.19 - uTime * 0.8 + vUv.x * 18.0));
       float alpha = clamp(foam * 0.48 + wisps * foam * 0.22, 0.0, 0.58) * (0.42 + uDaylight * 0.58);
-      gl_FragColor = vec4(vec3(0.72, 0.82, 0.77), alpha);
+      float haze = atmoFogAmount(vWorld - cameraPosition);
+      vec3 foamCol = vec3(0.72, 0.82, 0.77) * (0.1 + 0.9 * uDaylight);
+      gl_FragColor = vec4(mix(foamCol, atmoScatter(normalize(vWorld - cameraPosition)), haze), alpha * (1.0 - haze * 0.7));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }
   `
 });
 const shoreFoam = new THREE.Mesh(new THREE.PlaneGeometry(200, 11800, 2, 90), shoreFoamMat);
 shoreFoam.rotation.x = -Math.PI / 2;
-shoreFoam.position.set(5680, -5.08, 0);
+// The foam band sits at uv.x≈0.36, i.e. 28 m inland of the plane centre: on the waterline (~x 5395).
+shoreFoam.position.set(5423, SEA_LEVEL + 0.08, 0);
 scene.add(shoreFoam);
 
-const beach = new THREE.Mesh(new THREE.PlaneGeometry(700, 11800), mat(0xb5a47b, 1));
-beach.rotation.x = -Math.PI / 2; beach.position.set(5050, -3.8, 0); scene.add(beach);
 
 // Fixed cave-mouth landmarks. Their interiors are visual placeholders for later traversal.
 const caveSites = [{x:-4020,z:-1850,a:0.2},{x:-1850,z:-4320,a:1.1},{x:2750,z:-2860,a:-0.8},{x:3380,z:2380,a:2.4},{x:-2850,z:3850,a:-1.5}];
@@ -633,6 +703,7 @@ for (const site of caveSites) {
   const opening = new THREE.Mesh(new THREE.CircleGeometry(3.2, 20), new THREE.MeshBasicMaterial({color:0x080b0a})); opening.position.z = -0.12; cave.add(opening);
   cave.add(new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.72, 7, 20), mat(0x55564d, 1)));
   cave.position.set(site.x, heightAt(site.x,site.z)+2.5, site.z); cave.rotation.set(0.08,site.a,0); scene.add(cave);
+  site.group = cave;
 }
 // ── Distinctive geological landmarks ──────────────────────────────
 // Fixed stone formations create recognisable destinations across the wilderness.
@@ -957,6 +1028,25 @@ console.info('Biome vegetation ready', biomeAssets);
 // ── Biome-aware wildlife ──────────────────────────────────────────
 const wildlife = buildWildlife(THREE, { scene, heightAt, riverX, biomeAt, isMobile });
 console.info('Wildlife ready', { creatures: wildlife.creatures.length, birds: wildlife.birds.length });
+
+// ── Settle the generated world onto the rendered ground ───────────
+// Generation used the analytic height (to keep the seeded layout); now move
+// every placed object by the difference to the visible terrain surface.
+useRenderedHeight = true;
+if (window.__explorer) Object.assign(window.__explorer, { heightAt, meshHeight, renderedHeight, analyticHeight, riverLevelAt });
+const groundOffset = (gx, gz) => meshHeight(gx, gz) - analyticHeight(gx, gz);
+scene.traverse(o => {
+  if (!o.isInstancedMesh) return;
+  const a = o.instanceMatrix.array;
+  for (let i = 0; i < o.count; i++) {
+    const gx = a[i * 16 + 12], gz = a[i * 16 + 14];
+    a[i * 16 + 13] += groundOffset(gx, gz);
+    // Anything left standing in the sea off the new beach is removed.
+    if (gx > 5200 && meshHeight(gx, gz) < SEA_LEVEL + 0.1) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
+  }
+  o.instanceMatrix.needsUpdate = true;
+});
+for (const site of [...landmarkSites, ...caveSites]) site.group.position.y += groundOffset(site.x, site.z);
 
 // ── Render preparation: shading, spatial chunks, atmosphere ───────
 const sunDirUniform = atmosphere.uniforms.uSunDir;
@@ -1297,8 +1387,8 @@ function animate() {
   const currentHeight = heightAt(x, z);
   const currentBiome = biomeAt(x, z);
   let footstepSurface = 'grass';
-  if (riverDistance < 17 || x > 5400) footstepSurface = 'water';
-  else if (x > 4700 && x <= 5400) footstepSurface = 'sand';
+  if (riverDistance < 17 || currentHeight < SEA_LEVEL + 0.15) footstepSurface = 'water';
+  else if (x > 4650) footstepSurface = 'sand';
   else if (currentBiome === 'alpine' || currentBiome === 'highlands' || currentHeight > 28) footstepSurface = 'rock';
   audioSystem.update({
     dt, daylight, nearWater,
@@ -1357,7 +1447,8 @@ function animate() {
 
   document.getElementById('weather').textContent = atmo.phaseName;
 
-  const heading = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) * 180 / Math.PI;
+  // yaw increases when turning left (anticlockwise from above), bearings increase clockwise.
+  const heading = (((-yaw) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) * 180 / Math.PI;
   document.getElementById('compass-track').style.transform = 'translate3d(' + (-heading * 2.4) + 'px,0,0)';
 
   const stamEl = document.getElementById('stamina');
