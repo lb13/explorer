@@ -489,11 +489,50 @@ shrub.instanceMatrix.needsUpdate = true;
 scene.add(shrub);
 
 // ── Grass & flowers — denser in open / meadow areas ───────────────
+// A small multi-blade tuft reads as grass at close range without multiplying draw calls.
+function makeGrassTuftGeometry() {
+  const positions = [], indices = [];
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2 + (i % 2) * 0.19;
+    const dx = Math.cos(a), dz = Math.sin(a), sx = -dz, sz = dx;
+    const h = 0.48 + (i % 3) * 0.11;
+    const w = 0.035 + (i % 2) * 0.012;
+    const lean = 0.08 + (i % 3) * 0.035;
+    const n = positions.length / 3;
+    positions.push(
+      sx * w, 0, sz * w,
+      -sx * w, 0, -sz * w,
+      dx * lean + sx * w * 0.12, h, dz * lean + sz * w * 0.12,
+      dx * lean - sx * w * 0.12, h, dz * lean - sz * w * 0.12
+    );
+    indices.push(n, n + 1, n + 2, n + 1, n + 3, n + 2);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
 const grassCount = isMobile ? 13000 : 28000;
-const grassGeo = new THREE.ConeGeometry(0.065, 0.5, 3);
-const grassMats = [mat(0x6a7850), mat(0x7a8860), mat(0x5a7048)];
+const grassGeo = makeGrassTuftGeometry();
+const grassMats = [0x6a7850, 0x7a8860, 0x5a7048].map(color => new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
+for (const m of grassMats) {
+  m.onBeforeCompile = shader => {
+    shader.uniforms.uGrassTime = { value: 0 };
+    m.userData.grassShader = shader;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\\nuniform float uGrassTime;');
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+vec4 grassWorld = instanceMatrix * vec4(transformed, 1.0);
+float grassFlex = max(0.0, position.y);
+float grassBreeze = sin(grassWorld.x * 0.035 + grassWorld.z * 0.027 + uGrassTime * 1.15);
+transformed.x += grassBreeze * 0.13 * grassFlex;
+transformed.z += cos(grassWorld.z * 0.031 + uGrassTime * 0.86) * 0.09 * grassFlex;
+#endif`);
+  };
+}
 const grassMeshes = grassMats.map(m => new THREE.InstancedMesh(grassGeo, m, grassCount));
-let grassPlaced = 0;
+const grassCounts = [0, 0, 0];
 for (let i = 0; i < grassCount; i++) {
   let gx = (Math.random() - 0.5) * 11200;
   let gz = (Math.random() - 0.5) * 11200;
@@ -508,15 +547,16 @@ for (let i = 0; i < grassCount; i++) {
   dummy.scale.set(sc, sc, sc);
   dummy.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * 6.28, (Math.random() - 0.5) * 0.4);
   dummy.updateMatrix();
-  grassMeshes[Math.floor(Math.random() * 3)].setMatrixAt(grassPlaced++, dummy.matrix);
+  const gi = Math.floor(Math.random() * grassMeshes.length);
+  grassMeshes[gi].setMatrixAt(grassCounts[gi]++, dummy.matrix);
 }
-grassMeshes.forEach(o => { o.count = grassPlaced; o.instanceMatrix.needsUpdate = true; scene.add(o); });
+grassMeshes.forEach((o, i) => { o.count = grassCounts[i]; o.instanceMatrix.needsUpdate = true; scene.add(o); });
 
 const flowerCount = isMobile ? 850 : 1800;
 const flowerGeo = new THREE.SphereGeometry(0.085, 5, 4);
 const flowerMats = [mat(0xe0d498), mat(0xd4c4b0), mat(0xa8b898), mat(0xc8a0a8)];
 const flowerMeshes = flowerMats.map(m => new THREE.InstancedMesh(flowerGeo, m, flowerCount));
-let flowerPlaced = 0;
+const flowerCounts = [0, 0, 0, 0];
 for (let i = 0; i < flowerCount; i++) {
   let fx = (Math.random() - 0.5) * 10800;
   let fz = (Math.random() - 0.5) * 10800;
@@ -528,9 +568,10 @@ for (let i = 0; i < flowerCount; i++) {
   dummy.scale.set(q, q, q);
   dummy.rotation.y = Math.random() * 6.28;
   dummy.updateMatrix();
-  flowerMeshes[Math.floor(Math.random() * 4)].setMatrixAt(flowerPlaced++, dummy.matrix);
+  const fi = Math.floor(Math.random() * flowerMeshes.length);
+  flowerMeshes[fi].setMatrixAt(flowerCounts[fi]++, dummy.matrix);
 }
-flowerMeshes.forEach(o => { o.count = flowerPlaced; o.instanceMatrix.needsUpdate = true; scene.add(o); });
+flowerMeshes.forEach((o, i) => { o.count = flowerCounts[i]; o.instanceMatrix.needsUpdate = true; scene.add(o); });
 
 // ── Rocks — more on slopes and near river ─────────────────────────
 const rockGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -570,11 +611,44 @@ console.info('Tree species ready', { oak: treeAssets.oakTrees, birch: treeAssets
 const wildlife = buildWildlife(THREE, { scene, heightAt, riverX, biomeAt, isMobile });
 console.info('Wildlife ready', { creatures: wildlife.creatures.length, birds: wildlife.birds.length });
 
-// ── Player state ──────────────────────────────────────────────────
-let x = -180, z = 180, yaw = 0, pitch = 0, vy = 0, onGround = true, locked = false;
+// ── Player state & local persistence ──────────────────────────────
+const PLAYER_SAVE_KEY = 'explorer.player.v1';
+let savedPlayer = null;
+try {
+  const raw = localStorage.getItem(PLAYER_SAVE_KEY);
+  if (raw) {
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.version === 1 && Number.isFinite(parsed.x) && Number.isFinite(parsed.z)) {
+      savedPlayer = parsed;
+    }
+  }
+} catch (error) {
+  console.warn('Could not read saved player position', error);
+}
+let x = savedPlayer ? THREE.MathUtils.clamp(savedPlayer.x, -5800, 5800) : -180;
+let z = savedPlayer ? THREE.MathUtils.clamp(savedPlayer.z, -5800, 5800) : 180;
+let yaw = savedPlayer && Number.isFinite(savedPlayer.yaw) ? savedPlayer.yaw : 0;
+let pitch = savedPlayer && Number.isFinite(savedPlayer.pitch) ? THREE.MathUtils.clamp(savedPlayer.pitch, -1.35, 1.35) : 0;
+let vy = 0, onGround = true, locked = false;
 const keys = {};
 let stamina = 1, sprinting = false;
 camera.position.set(x, heightAt(x, z) + 1.72, z);
+camera.rotation.order = 'YXZ';
+camera.rotation.set(pitch, yaw, 0);
+let lastPlayerSave = 0;
+function savePlayerPosition() {
+  try {
+    localStorage.setItem(PLAYER_SAVE_KEY, JSON.stringify({
+      version: 1, x, z, yaw, pitch, savedAt: Date.now()
+    }));
+  } catch (error) {
+    console.warn('Could not save player position', error);
+  }
+}
+addEventListener('pagehide', savePlayerPosition);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') savePlayerPosition();
+});
 
 // ── UI / pointer lock ─────────────────────────────────────────────
 const overlay = document.getElementById('overlay');
@@ -778,8 +852,8 @@ function animate() {
       }
     }
   }
-  x = THREE.MathUtils.clamp(tx, -1700, 1700);
-  z = THREE.MathUtils.clamp(tz, -1700, 1700);
+  x = THREE.MathUtils.clamp(tx, -5800, 5800);
+  z = THREE.MathUtils.clamp(tz, -5800, 5800);
 
   const floor = heightAt(x, z) + 1.72;
   if (keys.Space && onGround) { vy = 6.8; onGround = false; }
@@ -805,6 +879,12 @@ function animate() {
 
   updateFoliageWind(elapsed);
   updateTreeWind(elapsed, treeAssets.windMaterials);
+  for (const m of grassMats) if (m.userData.grassShader) m.userData.grassShader.uniforms.uGrassTime.value = elapsed;
+
+  if (elapsed - lastPlayerSave > 0.75) {
+    savePlayerPosition();
+    lastPlayerSave = elapsed;
+  }
 
   document.getElementById('coords').textContent = 'X ' + Math.round(x) + ' · Y ' + Math.round(heightAt(x, z)) + ' · Z ' + Math.round(z);
 
