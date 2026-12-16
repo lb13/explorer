@@ -49,6 +49,7 @@ addEventListener('unhandledrejection',e=>{let l=document.getElementById('loading
 </script>
 <script type="module">
 import * as THREE from 'three';
+import { buildEnvironmentAssets } from './environment-assets.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const isMobile = matchMedia('(pointer: coarse)').matches || (hasTouch && !matchMedia('(pointer: fine)').matches);
@@ -509,6 +510,10 @@ for (let i = 0; i < rockCount; i++) {
 rock.instanceMatrix.needsUpdate = true;
 rock.castShadow = !isMobile;
 scene.add(rock);
+
+// ── Reusable woodland asset kit: fallen timber, ferns, moss and textured stone ──
+const environmentAssets = buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addCollider, isMobile });
+console.info('Environment asset kit ready', environmentAssets);
 
 // ── Wildlife ──────────────────────────────────────────────────────
 const birdCount = isMobile ? 20 : 40;
