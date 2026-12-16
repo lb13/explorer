@@ -65,6 +65,7 @@ import { createAudioSystem } from './audio.js';
 import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
 import { createGrassField } from './grass-field.js';
 import { createDetailTerrain, DETAIL_HEIGHT_GLSL } from './terrain-detail.js';
+import { makeLeafTexture, makeLeafCardGeometry, makeLeafCardMaterial } from './leaf-cards.js';
 import { chunkInstancedMeshes, updateChunkVisibility, addFoliageShading } from './render-utils.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -1062,6 +1063,19 @@ for (const site of [...landmarkSites, ...caveSites]) site.group.position.y += gr
 
 // ── Render preparation: shading, spatial chunks, atmosphere ───────
 const sunDirUniform = atmosphere.uniforms.uSunDir;
+// Leaf-card canopies replace the smooth blob crowns (same triangle budget).
+const broadleafCards = makeLeafCardGeometry(THREE, { seed: 11 });
+const birchCards = makeLeafCardGeometry(THREE, { seed: 23, stretchY: 1.15, cardSize: 0.55 });
+const broadleafTexture = makeLeafTexture(THREE, { seed: 5 });
+const birchTexture = makeLeafTexture(THREE, { seed: 9, narrow: true, leaves: 85 });
+const [oakLeafMat, oakLeafLightMat, birchLeafMat] = treeAssets.windMaterials;
+scene.traverse(o => {
+  if (!o.isInstancedMesh) return;
+  if (leafMats.includes(o.material) || o.material === oakLeafMat || o.material === oakLeafLightMat) o.geometry = broadleafCards;
+  else if (o.material === birchLeafMat) o.geometry = birchCards;
+});
+[...leafMats, oakLeafMat, oakLeafLightMat].forEach(m => makeLeafCardMaterial(m, broadleafTexture, { antialias: !isMobile }));
+makeLeafCardMaterial(birchLeafMat, birchTexture, { antialias: !isMobile });
 leafMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.6, translucency: 0.4 }));
 pineMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -0.5, aoHigh: 0.45, aoStrength: 0.5, translucency: 0.15 }));
 treeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.6, translucency: 0.4 }));
