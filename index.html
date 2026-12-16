@@ -1016,6 +1016,24 @@ if (hasTouch) {
   hold('jump', 'Space'); hold('run', 'ShiftLeft');
 }
 
+// Build a repeating 360° compass tape so the heading can scroll continuously.
+const compassTrack = document.getElementById('compass-track');
+const compassDirections = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+for (let bearing = -360; bearing <= 720; bearing += 5) {
+  const tick = document.createElement('div');
+  const major = bearing % 45 === 0;
+  tick.className = 'compass-tick' + (major ? ' major' : bearing % 15 === 0 ? ' mid' : '');
+  tick.style.left = (bearing * 2.4) + 'px';
+  compassTrack.appendChild(tick);
+  if (major) {
+    const label = document.createElement('div');
+    label.className = 'compass-label';
+    label.style.left = (bearing * 2.4) + 'px';
+    label.textContent = compassDirections[((bearing / 45) % 8 + 8) % 8];
+    compassTrack.appendChild(label);
+  }
+}
+
 // ── Animation loop ────────────────────────────────────────────────
 const clock = new THREE.Clock();
 let elapsed = 0;
