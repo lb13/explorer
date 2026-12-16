@@ -6,7 +6,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 ## Features
 
-- Procedural rolling terrain with mountain ranges, valleys and seven biomes
+- Procedural rolling terrain with mountain ranges, valleys and seven biomes, rendered at ~2 m detail around the player
 - A river carved into the land along its whole course, with banks and a gorge where it crosses the northern range
 - An eastern coast whose beach shelves into the sea, with surf along the waterline
 - Physically placed sun and moon driven by your device's clock **and date**: day length changes with the seasons, the moon shows its real phase, and the stars wheel around the pole
@@ -25,6 +25,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 | --- | --- |
 | `index.html` | World generation (terrain, river, coast, vegetation placement), player, HUD, main loop |
 | `atmosphere.js` | Sun/moon/star positions, sky dome, shared fog and scattering, light colour script |
+| `terrain-detail.js` | ~2 m terrain around the player (wrap-around height texture), blended into the coarse 13 m terrain |
 | `grass-field.js` | GPU grass that follows the player, placed from baked terrain textures |
 | `render-utils.js` | Spatial chunking and draw-distance culling for instanced meshes; foliage shading |
 | `tree-assets.js`, `biome-assets.js`, `environment-assets.js` | Instanced vegetation and props |
@@ -32,7 +33,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 The world is seeded: generation uses a fixed random sequence and the original analytic terrain height, so every tree and rock stays in the same place between visits. After generation, objects are settled onto the rendered ground.
 
-Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console.
+Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console; set `window.__explorer.flyHeight = 100` to hover above the ground.
 
 ## Run locally
 

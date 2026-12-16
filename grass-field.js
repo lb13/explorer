@@ -52,7 +52,9 @@ float gfNoise(vec2 p) {
  * @param heightTexture R32F texture of terrain vertex heights, (seg+1)² texels
  * @param groundTexture RGBA8: rgb = sqrt(ground colour), a = grass density
  */
-export function createGrassField(THREE, { scene, heightTexture, groundTexture, terrainSize, terrainSegments, isMobile, seed = 0x6a55 }) {
+// detail: optional { glsl, uniforms } providing tdDetailHeight(vec2) — the
+// fine terrain around the player — used instead of the coarse height texture.
+export function createGrassField(THREE, { scene, heightTexture, groundTexture, terrainSize, terrainSegments, isMobile, detail = null, seed = 0x6a55 }) {
   const random = rng(seed);
   const layers = [
     // Near: dense, fine blades right around the player.
@@ -89,7 +91,7 @@ export function createGrassField(THREE, { scene, heightTexture, groundTexture, t
     const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
     const params = { uTile: { value: layer.tile }, uFade: { value: new THREE.Vector2(...layer.fade) }, uTuftScale: { value: layer.scale } };
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, shared, params);
+      Object.assign(shader.uniforms, shared, params, detail ? detail.uniforms : {});
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
 attribute vec4 aTuft;
@@ -105,7 +107,9 @@ uniform float uTuftScale;
 varying vec3 vGrassCol;
 varying float vGrassH;
 ${NOISE_GLSL}
+${detail ? detail.glsl : ''}
 float gfTerrainHeight(vec2 p) {
+${detail ? '  return tdDetailHeight(p);' : ''}
   float stepSize = uTerrainSize / uTerrainSeg;
   vec2 f = (p + uTerrainSize * 0.5) / stepSize;
   ivec2 i = clamp(ivec2(floor(f)), ivec2(0), ivec2(int(uTerrainSeg) - 1));

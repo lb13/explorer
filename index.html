@@ -64,6 +64,7 @@ import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
 import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
 import { createGrassField } from './grass-field.js';
+import { createDetailTerrain, DETAIL_HEIGHT_GLSL } from './terrain-detail.js';
 import { chunkInstancedMeshes, updateChunkVisibility, addFoliageShading } from './render-utils.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -258,6 +259,8 @@ float gNoise(vec2 p) {
   diffuseColor.rgb = mix(diffuseColor.rgb, gBase * vec3(1.05, 0.88, 0.72) * 0.85, smoothstep(0.72, 0.86, gPatch) * 0.55);
   diffuseColor.rgb *= 0.2 + gDetail * 0.95;`);
 };
+// Kept so the near-player detail terrain can reuse exactly the same shading.
+groundMat.userData.terrainShader = groundMat.onBeforeCompile;
 groundMat.needsUpdate = true;
 
 // ── Terrain — more dramatic mountains, valleys, rolling hills ─────
@@ -407,11 +410,12 @@ const TERRAIN_STEP = SIZE / SEG;
 // Height used by the game. During world generation it is the original
 // analytic shape, so every placement decision (and therefore every seeded
 // random draw) is unchanged and the persistent world keeps its layout.
-// Once generation is done, objects are snapped onto the rendered ground and
-// heightAt switches to the exact height of the rendered triangles.
+// Once generation is done, objects are snapped onto the true rendered ground
+// (renderedHeight: what the near-player detail terrain shows) and heightAt
+// switches to it.
 let useRenderedHeight = false;
 function heightAt(x, z) {
-  return useRenderedHeight ? meshHeight(x, z) : analyticHeight(x, z);
+  return useRenderedHeight ? renderedHeight(x, z) : analyticHeight(x, z);
 }
 // Interpolates the same two triangles per grid quad that PlaneGeometry emits.
 function meshHeight(x, z) {
@@ -473,9 +477,17 @@ for (let i = 0; i < pos.count; i++) {
 const groundTexture = new THREE.DataTexture(groundData, SEG + 1, SEG + 1, THREE.RGBAFormat);
 groundTexture.magFilter = groundTexture.minFilter = THREE.LinearFilter;
 groundTexture.needsUpdate = true;
+// ~2 m terrain around the player; the coarse terrain hides itself under it.
+const detailTerrain = createDetailTerrain(THREE, {
+  scene, baseMaterial: groundMat, heightFn: renderedHeight,
+  coarseHeightTexture: terrainHeightTexture, groundTexture,
+  terrainSize: SIZE, terrainSegments: SEG, isMobile
+});
+detailTerrain.clipCoarse(groundMat);
 const grassField = createGrassField(THREE, {
   scene, heightTexture: terrainHeightTexture, groundTexture,
-  terrainSize: SIZE, terrainSegments: SEG, isMobile
+  terrainSize: SIZE, terrainSegments: SEG, isMobile,
+  detail: { glsl: DETAIL_HEIGHT_GLSL, uniforms: detailTerrain.uniforms }
 });
 
 // ── River ─────────────────────────────────────────────────────────
@@ -1034,7 +1046,7 @@ console.info('Wildlife ready', { creatures: wildlife.creatures.length, birds: wi
 // every placed object by the difference to the visible terrain surface.
 useRenderedHeight = true;
 if (window.__explorer) Object.assign(window.__explorer, { heightAt, meshHeight, renderedHeight, analyticHeight, riverLevelAt });
-const groundOffset = (gx, gz) => meshHeight(gx, gz) - analyticHeight(gx, gz);
+const groundOffset = (gx, gz) => renderedHeight(gx, gz) - analyticHeight(gx, gz);
 scene.traverse(o => {
   if (!o.isInstancedMesh) return;
   const a = o.instanceMatrix.array;
@@ -1042,7 +1054,7 @@ scene.traverse(o => {
     const gx = a[i * 16 + 12], gz = a[i * 16 + 14];
     a[i * 16 + 13] += groundOffset(gx, gz);
     // Anything left standing in the sea off the new beach is removed.
-    if (gx > 5200 && meshHeight(gx, gz) < SEA_LEVEL + 0.1) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
+    if (gx > 5200 && renderedHeight(gx, gz) < SEA_LEVEL + 0.1) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
   }
   o.instanceMatrix.needsUpdate = true;
 });
@@ -1406,6 +1418,8 @@ function animate() {
   bodyY += vy * dt;
   // Walking off a small rise keeps you grounded instead of launching you.
   if (onGround && bodyY > floor && bodyY - floor < 0.35 && vy <= 0) bodyY = floor;
+  // ?debug: window.__explorer.flyHeight = metres holds the camera above the ground.
+  if (window.__explorer && window.__explorer.flyHeight) { bodyY = floor + window.__explorer.flyHeight; vy = 0; }
   if (bodyY < floor) {
     if (!onGround && vy < -4) landingDip = Math.min(0.22, -vy * 0.022);
     bodyY = floor; vy = 0; onGround = true;
@@ -1475,6 +1489,7 @@ function animate() {
     if (cloud.position.x > 5700) cloud.position.x = -5700;
   }
 
+  detailTerrain.update(camera.position);
   grassField.update(elapsed, camera.position);
   updateFoliageWind(elapsed);
   updateTreeWind(elapsed, treeAssets.windMaterials);
