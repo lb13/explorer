@@ -1,6 +1,6 @@
 # Explorer
 
-A small browser-based, first-person open-world exploration prototype. The first environment is a temperate woodland landscape with rolling ground, a winding river, trees, shrubs and shoreline stones.
+A browser-based, first-person open-world exploration prototype with a roughly 1.8 km square woodland environment. The first environment is a temperate woodland landscape with rolling ground, a winding animated river, dense trees, shrubs and shoreline stones. The player collides with tree trunks and rocks.
 
 ## Run locally
 
