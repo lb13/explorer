@@ -24,11 +24,11 @@ button{border:0;border-radius:28px;padding:13px 24px;background:#d4dcb8;color:#1
 #keys{font-size:10px;color:#9aaa92;margin-top:18px;line-height:1.85}
 #loading{font-size:11px;color:#a8b8a4;margin-top:14px}
 #touchui{display:none;position:fixed;inset:0;z-index:3;pointer-events:none;color:white}
-#stick{position:absolute;left:22px;bottom:28px;width:118px;height:118px;border:1px solid #ffffff55;border-radius:50%;background:#12201850;pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:22px;bottom:28px;width:118px;height:118px;border:1px solid #ffffff55;border-radius:50%;background:#12201850;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
 #nub{position:absolute;width:44px;height:44px;left:36px;top:36px;border-radius:50%;background:#e0e8d090;border:1px solid #fff}
-#lookzone{position:absolute;right:0;top:0;width:62%;height:76%;pointer-events:auto;touch-action:none}
+#lookzone{position:absolute;right:0;top:0;width:62%;height:76%;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
 #touchbuttons{position:absolute;right:18px;bottom:32px;display:flex;gap:9px;pointer-events:auto}
-#touchbuttons button{padding:14px 13px;background:#122018c0;color:white;border:1px solid #ffffff55;font-size:10px}
+#touchbuttons button{padding:14px 13px;background:#122018c0;color:white;border:1px solid #ffffff55;font-size:10px;touch-action:none;user-select:none;-webkit-user-select:none}
 @media(pointer:coarse){#touchui{display:block}#hint{bottom:164px}#stamina{bottom:198px}}
 @media(max-width:600px){#panel{padding:28px 20px}h1{font-size:28px}#brand{left:13px;top:12px}#stats{right:12px;top:11px}}
 </style>
@@ -629,55 +629,67 @@ document.addEventListener('mousemove', e => {
   }
 });
 
-// Touch controls
+// Touch controls: Pointer Events handle multi-touch consistently on iOS Safari.
 let jx = 0, jy = 0, stickId = null, lookId = null, lx = 0, ly = 0;
 if (hasTouch) {
+  const touchUI = document.getElementById('touchui');
+  touchUI.style.display = 'block';
   const stick = document.getElementById('stick');
   const nub = document.getElementById('nub');
-  stick.addEventListener('touchstart', e => {
+  const updateStick = e => {
+    const r = stick.getBoundingClientRect();
+    const dx = e.clientX - (r.left + r.width / 2);
+    const dy = e.clientY - (r.top + r.height / 2);
+    const d = Math.min(40, Math.hypot(dx, dy));
+    const a = Math.atan2(dy, dx);
+    jx = Math.cos(a) * d / 40; jy = Math.sin(a) * d / 40;
+    nub.style.transform = `translate(${jx * 40}px,${jy * 40}px)`;
+  };
+  const releaseStick = e => {
+    if (e.pointerId !== stickId) return;
+    jx = jy = 0; stickId = null; nub.style.transform = '';
+  };
+  stick.addEventListener('pointerdown', e => {
     e.preventDefault();
-    stickId = e.changedTouches[0].identifier;
-  }, { passive: false });
-  stick.addEventListener('touchmove', e => {
-    e.preventDefault();
-    for (const t of e.changedTouches) if (t.identifier === stickId) {
-      const r = stick.getBoundingClientRect();
-      const dx = t.clientX - (r.left + r.width / 2);
-      const dy = t.clientY - (r.top + r.height / 2);
-      const d = Math.min(40, Math.hypot(dx, dy));
-      const a = Math.atan2(dy, dx);
-      jx = Math.cos(a) * d / 40;
-      jy = Math.sin(a) * d / 40;
-      nub.style.transform = `translate(${jx * 40}px,${jy * 40}px)`;
-    }
-  }, { passive: false });
-  const release = () => { jx = jy = 0; stickId = null; nub.style.transform = ''; };
-  stick.addEventListener('touchend', release);
-  stick.addEventListener('touchcancel', release);
+    if (stickId !== null) return;
+    stickId = e.pointerId; stick.setPointerCapture(e.pointerId); updateStick(e);
+  });
+  stick.addEventListener('pointermove', e => {
+    if (e.pointerId === stickId) { e.preventDefault(); updateStick(e); }
+  });
+  stick.addEventListener('pointerup', releaseStick);
+  stick.addEventListener('pointercancel', releaseStick);
+  stick.addEventListener('lostpointercapture', releaseStick);
 
   const look = document.getElementById('lookzone');
-  look.addEventListener('touchstart', e => {
-    const t = e.changedTouches[0];
-    lookId = t.identifier; lx = t.clientX; ly = t.clientY;
-  }, { passive: true });
-  look.addEventListener('touchmove', e => {
-    for (const t of e.changedTouches) if (t.identifier === lookId) {
-      yaw -= (t.clientX - lx) * 0.0048;
-      pitch = Math.max(-1.35, Math.min(1.35, pitch - (t.clientY - ly) * 0.0038));
-      lx = t.clientX; ly = t.clientY;
-    }
-  }, { passive: true });
-  const lookEnd = e => { for (const t of e.changedTouches) if (t.identifier === lookId) lookId = null; };
-  look.addEventListener('touchend', lookEnd);
-  look.addEventListener('touchcancel', lookEnd);
+  look.addEventListener('pointerdown', e => {
+    if (lookId !== null) return;
+    e.preventDefault(); lookId = e.pointerId; lx = e.clientX; ly = e.clientY;
+    look.setPointerCapture(e.pointerId);
+  });
+  look.addEventListener('pointermove', e => {
+    if (e.pointerId !== lookId) return;
+    e.preventDefault();
+    yaw -= (e.clientX - lx) * 0.0048;
+    pitch = Math.max(-1.35, Math.min(1.35, pitch - (e.clientY - ly) * 0.0038));
+    lx = e.clientX; ly = e.clientY;
+  });
+  const releaseLook = e => { if (e.pointerId === lookId) lookId = null; };
+  look.addEventListener('pointerup', releaseLook);
+  look.addEventListener('pointercancel', releaseLook);
+  look.addEventListener('lostpointercapture', releaseLook);
 
   const hold = (id, key) => {
     const el = document.getElementById(id);
-    el.addEventListener('touchstart', e => { e.preventDefault(); keys[key] = true; }, { passive: false });
-    for (const ev of ['touchend', 'touchcancel']) el.addEventListener(ev, () => keys[key] = false);
+    el.addEventListener('pointerdown', e => {
+      e.preventDefault(); keys[key] = true; el.setPointerCapture(e.pointerId);
+    });
+    const release = () => { keys[key] = false; };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', release);
   };
-  hold('jump', 'Space');
-  hold('run', 'ShiftLeft');
+  hold('jump', 'Space'); hold('run', 'ShiftLeft');
 }
 
 // ── Animation loop ────────────────────────────────────────────────
@@ -690,8 +702,12 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.045);
   elapsed += dt;
 
-  // Day / night
-  const dayPhase = (elapsed * 0.011) % (Math.PI * 2);
+  // Day / night follows the device's actual local wall clock at 1:1 speed.
+  // Reading Date each frame also handles background tabs, timezone changes and DST.
+  const localNow = new Date();
+  const mins = localNow.getHours() * 60 + localNow.getMinutes();
+  const exactLocalMinutes = mins + localNow.getSeconds() / 60 + localNow.getMilliseconds() / 60000;
+  const dayPhase = (((exactLocalMinutes - 360) / 1440) * Math.PI * 2 + Math.PI * 2) % (Math.PI * 2);
   const sunHeight = Math.sin(dayPhase - 0.4);
   const daylight = Math.max(0, sunHeight);
   const night = Math.max(0, -sunHeight);
@@ -792,9 +808,8 @@ function animate() {
 
   document.getElementById('coords').textContent = 'X ' + Math.round(x) + ' · Y ' + Math.round(heightAt(x, z)) + ' · Z ' + Math.round(z);
 
-  const mins = Math.floor((6 * 60 + elapsed * 2.6) % 1440);
   document.getElementById('clock').textContent =
-    String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+    String(localNow.getHours()).padStart(2, '0') + ':' + String(localNow.getMinutes()).padStart(2, '0');
 
   let weather = 'CLEAR';
   if (daylight < 0.05) weather = 'NIGHT';
