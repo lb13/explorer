@@ -120,8 +120,11 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
     const yaw = random() * Math.PI * 2;
     locations.push({ x, z });
 
-    dummy.position.set(x, ground + height * 0.5, z);
-    dummy.scale.set(width, height, width);
+    // The crown occupies the upper part of the tree: stop the exposed trunk
+    // well inside that foliage instead of carrying it to the full tree height.
+    const trunkHeight = height * (isOak ? 0.78 : 0.84);
+    dummy.position.set(x, ground + trunkHeight * 0.5, z);
+    dummy.scale.set(width, trunkHeight, width);
     dummy.rotation.set(0, yaw, 0);
     dummy.updateMatrix();
 
@@ -144,7 +147,7 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
       for (let j = 0; j < clusters; j++) {
         const a = random() * Math.PI * 2, radius = random() * 3.5;
         const size = 2.0 + random() * 2.0;
-        dummy.position.set(x + Math.cos(a) * radius, ground + height * 0.72 + (random() - 0.3) * 3.2, z + Math.sin(a) * radius);
+        dummy.position.set(x + Math.cos(a) * radius, ground + height * 0.80 + (random() - 0.3) * 3.2, z + Math.sin(a) * radius);
         dummy.scale.set(size * (1.0 + random() * 0.35), size * (0.72 + random() * 0.28), size);
         dummy.rotation.set(random() * 0.3, random() * 6.28, random() * 0.3);
         dummy.updateMatrix(); oakCrowns.setMatrixAt(oc++, dummy.matrix);
@@ -174,7 +177,7 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
       for (let j = 0; j < clusters; j++) {
         const a = random() * Math.PI * 2, radius = random() * 1.8;
         const size = 1.7 + random() * 1.5;
-        dummy.position.set(x + Math.cos(a) * radius, ground + height * 0.79 + (random() - 0.5) * 3, z + Math.sin(a) * radius);
+        dummy.position.set(x + Math.cos(a) * radius, ground + height * 0.84 + (random() - 0.5) * 3, z + Math.sin(a) * radius);
         dummy.scale.set(size * 0.85, size * 1.25, size * 0.85);
         dummy.rotation.set(random() * 0.2, random() * 6.28, random() * 0.2);
         dummy.updateMatrix(); birchCrowns.setMatrixAt(bc++, dummy.matrix);

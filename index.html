@@ -618,8 +618,11 @@ while (placed < treeCount && attempts < maxAttempts) {
   let th = 6 + Math.random() * 9 + dens * 2;
   let ti = Math.floor(Math.random() * barkMats.length);
   addCollider(x, z, 0.75 + s * 0.3);
-  dummy.position.set(x, h + th / 2, z);
-  dummy.scale.set(s, th, s);
+  // Keep the bare trunk below the crown's upper silhouette. The full tree
+  // height still drives crown placement, but the visible trunk ends inside it.
+  const trunkHeight = th * 0.78;
+  dummy.position.set(x, h + trunkHeight / 2, z);
+  dummy.scale.set(s, trunkHeight, s);
   dummy.rotation.set(0, Math.random() * 6.28, 0);
   dummy.updateMatrix();
   trunkMeshes[ti].setMatrixAt(tc[ti]++, dummy.matrix);
@@ -629,7 +632,7 @@ while (placed < treeCount && attempts < maxAttempts) {
     const r = Math.random() * 1.8 * s;
     const ci = Math.floor(Math.random() * leafMats.length);
     const cs = (1.8 + Math.random() * 1.7) * s;
-    dummy.position.set(x + Math.cos(a) * r, h + th * 0.68 + (Math.random() - 0.25) * 2.5, z + Math.sin(a) * r);
+    dummy.position.set(x + Math.cos(a) * r, h + th * 0.76 + (Math.random() - 0.25) * 2.5, z + Math.sin(a) * r);
     dummy.scale.set(cs, cs * (0.78 + Math.random() * 0.4), cs);
     dummy.rotation.set(Math.random() * 0.5, Math.random() * 6.28, Math.random() * 0.5);
     dummy.updateMatrix();
