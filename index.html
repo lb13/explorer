@@ -60,7 +60,11 @@ scene.fog = new THREE.FogExp2(0x6a8a82, 0.00048);
 
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 4800);
 const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.15 : 1.6));
+renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.35 : 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMappingExposure = 1.12;
+renderer.info.autoReset = true;
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -81,8 +85,6 @@ moon.position.set(80, 60, -100);
 scene.add(moon);
 
 if (!isMobile) {
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -220;
@@ -97,10 +99,22 @@ if (!isMobile) {
 
 // ── Materials ─────────────────────────────────────────────────────
 const mat = (c, r = 0.92) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
-const groundMat = mat(0x5a6e48);
+const groundMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, vertexColors: true });
 const barkMats = [0x4e3f32, 0x5c4a3a, 0x463a30, 0x3a3228].map(c => mat(c, 0.98));
 const leafMats = [0x3e5638, 0x4a6340, 0x5a7548, 0x6a8450, 0x2e4830, 0x728050].map(c => mat(c, 0.86));
 const pineMats = [0x2a4230, 0x3a5238, 0x4a6240].map(c => mat(c, 0.88));
+
+// Subtle vertex-level wind animation shared by foliage materials (including instanced trees).
+const windMaterials = [...leafMats, ...pineMats];
+for (const foliageMat of windMaterials) {
+  foliageMat.onBeforeCompile = shader => {
+    shader.uniforms.uWindTime = { value: 0 };
+    foliageMat.userData.windShader = shader;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWindTime;');
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec4 windWorldPos = instanceMatrix * vec4(transformed, 1.0);\nfloat windWeight = max(0.0, position.y + 0.25);\ntransformed.x += sin(windWorldPos.x * 0.035 + windWorldPos.z * 0.021 + uWindTime) * 0.12 * windWeight;\ntransformed.z += cos(windWorldPos.z * 0.028 + uWindTime * 0.72) * 0.07 * windWeight;\n#endif');
+  };
+}
+function updateFoliageWind(t) { for (const m of windMaterials) if (m.userData.windShader) m.userData.windShader.uniforms.uWindTime.value = t; }
 
 // Procedural ground texture with more variation
 const soilCanvas = document.createElement('canvas');
@@ -172,6 +186,18 @@ for (let i = 0; i < pos.count; i++) {
   pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
 }
 terrainGeo.computeVertexNormals();
+// Elevation- and slope-aware colour variation gives the land a more natural material read.
+const terrainNormals = terrainGeo.attributes.normal;
+const terrainColours = new Float32Array(pos.count * 3);
+const lowLand = new THREE.Color(0x596b45), meadow = new THREE.Color(0x71805a), highLand = new THREE.Color(0x77796b), rockLand = new THREE.Color(0x625f55);
+for (let i = 0; i < pos.count; i++) {
+  const h = pos.getY(i), slope = 1 - Math.max(0, terrainNormals.getY(i));
+  const c = lowLand.clone().lerp(meadow, THREE.MathUtils.smoothstep(h, -2, 18)).lerp(highLand, THREE.MathUtils.smoothstep(h, 24, 62));
+  c.lerp(rockLand, THREE.MathUtils.smoothstep(slope, 0.28, 0.82) * 0.62);
+  const variation = 0.94 + 0.06 * Math.sin(pos.getX(i)*0.018 + pos.getZ(i)*0.013);
+  terrainColours[i*3] = c.r * variation; terrainColours[i*3+1] = c.g * variation; terrainColours[i*3+2] = c.b * variation;
+}
+terrainGeo.setAttribute('color', new THREE.BufferAttribute(terrainColours, 3));
 const terrain = new THREE.Mesh(terrainGeo, groundMat);
 terrain.receiveShadow = true;
 scene.add(terrain);
@@ -417,6 +443,7 @@ const grassCount = isMobile ? 7000 : 14000;
 const grassGeo = new THREE.ConeGeometry(0.065, 0.5, 3);
 const grassMats = [mat(0x6a7850), mat(0x7a8860), mat(0x5a7048)];
 const grassMeshes = grassMats.map(m => new THREE.InstancedMesh(grassGeo, m, grassCount));
+let grassPlaced = 0;
 for (let i = 0; i < grassCount; i++) {
   let gx = (Math.random() - 0.5) * 3400;
   let gz = (Math.random() - 0.5) * 3400;
@@ -431,14 +458,15 @@ for (let i = 0; i < grassCount; i++) {
   dummy.scale.set(sc, sc, sc);
   dummy.rotation.set((Math.random() - 0.5) * 0.4, Math.random() * 6.28, (Math.random() - 0.5) * 0.4);
   dummy.updateMatrix();
-  grassMeshes[Math.floor(Math.random() * 3)].setMatrixAt(i, dummy.matrix);
+  grassMeshes[Math.floor(Math.random() * 3)].setMatrixAt(grassPlaced++, dummy.matrix);
 }
-grassMeshes.forEach(o => { o.instanceMatrix.needsUpdate = true; scene.add(o); });
+grassMeshes.forEach(o => { o.count = grassPlaced; o.instanceMatrix.needsUpdate = true; scene.add(o); });
 
 const flowerCount = isMobile ? 400 : 900;
 const flowerGeo = new THREE.SphereGeometry(0.085, 5, 4);
 const flowerMats = [mat(0xe0d498), mat(0xd4c4b0), mat(0xa8b898), mat(0xc8a0a8)];
 const flowerMeshes = flowerMats.map(m => new THREE.InstancedMesh(flowerGeo, m, flowerCount));
+let flowerPlaced = 0;
 for (let i = 0; i < flowerCount; i++) {
   let fx = (Math.random() - 0.5) * 3000;
   let fz = (Math.random() - 0.5) * 3000;
@@ -450,9 +478,9 @@ for (let i = 0; i < flowerCount; i++) {
   dummy.scale.set(q, q, q);
   dummy.rotation.y = Math.random() * 6.28;
   dummy.updateMatrix();
-  flowerMeshes[Math.floor(Math.random() * 4)].setMatrixAt(i, dummy.matrix);
+  flowerMeshes[Math.floor(Math.random() * 4)].setMatrixAt(flowerPlaced++, dummy.matrix);
 }
-flowerMeshes.forEach(o => { o.instanceMatrix.needsUpdate = true; scene.add(o); });
+flowerMeshes.forEach(o => { o.count = flowerPlaced; o.instanceMatrix.needsUpdate = true; scene.add(o); });
 
 // ── Rocks — more on slopes and near river ─────────────────────────
 const rockGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -552,6 +580,8 @@ const loading = document.getElementById('loading');
 loading.textContent = 'WORLD READY';
 
 function requestLock() {
+  // Pointer lock is not consistently available on mobile Safari; touch controls need no lock.
+  if (isMobile) { locked = true; overlay.style.display = 'none'; return; }
   if (renderer.domElement.requestPointerLock) {
     renderer.domElement.requestPointerLock();
   } else {
@@ -777,6 +807,8 @@ function animate() {
 
   waterMat.uniforms.uTime.value = elapsed;
 
+  updateFoliageWind(elapsed);
+
   const mins = Math.floor((6 * 60 + elapsed * 2.6) % 1440);
   document.getElementById('clock').textContent =
     String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
@@ -813,6 +845,7 @@ animate();
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.35 : 2));
   renderer.setSize(innerWidth, innerHeight);
 });
 </script>
