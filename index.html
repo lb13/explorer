@@ -52,6 +52,7 @@ addEventListener('unhandledrejection',e=>{let l=document.getElementById('loading
 import * as THREE from 'three';
 import { buildEnvironmentAssets } from './environment-assets.js';
 import { buildTreeSpecies, updateTreeWind } from './tree-assets.js';
+import { buildWildlife, updateWildlife } from './wildlife.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const isMobile = matchMedia('(pointer: coarse)').matches || (hasTouch && !matchMedia('(pointer: fine)').matches);
@@ -565,63 +566,9 @@ console.info('Environment asset kit ready', environmentAssets);
 const treeAssets = buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity, addCollider, isMobile });
 console.info('Tree species ready', { oak: treeAssets.oakTrees, birch: treeAssets.birchTrees });
 
-// ── Wildlife ──────────────────────────────────────────────────────
-const birdCount = isMobile ? 20 : 40;
-const birds = [];
-const birdGeo = new THREE.ConeGeometry(0.12, 0.45, 4);
-const birdMat = mat(0x2a2a28, 0.7);
-for (let i = 0; i < birdCount; i++) {
-  const mesh = new THREE.Mesh(birdGeo, birdMat);
-  const angle = Math.random() * Math.PI * 2;
-  const dist = 100 + Math.random() * 500;
-  mesh.userData = {
-    cx: Math.cos(angle) * dist,
-    cz: Math.sin(angle) * dist,
-    radius: 50 + Math.random() * 140,
-    speed: 0.3 + Math.random() * 0.55,
-    phase: Math.random() * Math.PI * 2,
-    height: 22 + Math.random() * 40
-  };
-  scene.add(mesh);
-  birds.push(mesh);
-}
-
-const deerCount = isMobile ? 10 : 20;
-const deer = [];
-const bodyGeo = new THREE.BoxGeometry(0.55, 0.4, 1.1);
-const legGeo = new THREE.BoxGeometry(0.08, 0.55, 0.08);
-const headGeo = new THREE.BoxGeometry(0.22, 0.2, 0.35);
-const deerMat = mat(0x6a4e3a, 0.95);
-for (let i = 0; i < deerCount; i++) {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(bodyGeo, deerMat);
-  body.position.y = 0.7;
-  group.add(body);
-  const head = new THREE.Mesh(headGeo, deerMat);
-  head.position.set(0, 0.95, 0.55);
-  group.add(head);
-  for (const [lx, lz] of [[-0.18, 0.35], [0.18, 0.35], [-0.18, -0.35], [0.18, -0.35]]) {
-    const leg = new THREE.Mesh(legGeo, deerMat);
-    leg.position.set(lx, 0.28, lz);
-    group.add(leg);
-  }
-  let dx, dz, tries = 0;
-  do {
-    dx = (Math.random() - 0.5) * 10200;
-    dz = (Math.random() - 0.5) * 10200;
-    tries++;
-  } while ((Math.abs(dx - riverX(dz)) < 45 || heightAt(dx, dz) > 18 || heightAt(dx, dz) < 1) && tries < 50);
-  group.position.set(dx, heightAt(dx, dz), dz);
-  group.rotation.y = Math.random() * Math.PI * 2;
-  group.userData = {
-    baseX: dx, baseZ: dz,
-    wanderR: 30 + Math.random() * 50,
-    speed: 0.35 + Math.random() * 0.4,
-    phase: Math.random() * Math.PI * 2
-  };
-  scene.add(group);
-  deer.push(group);
-}
+// ── Biome-aware wildlife ──────────────────────────────────────────
+const wildlife = buildWildlife(THREE, { scene, heightAt, riverX, biomeAt, isMobile });
+console.info('Wildlife ready', { creatures: wildlife.creatures.length, birds: wildlife.birds.length });
 
 // ── Player state ──────────────────────────────────────────────────
 let x = -180, z = 180, yaw = 0, pitch = 0, vy = 0, onGround = true, locked = false;
@@ -794,7 +741,7 @@ function animate() {
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
 
   let nx = THREE.MathUtils.clamp(x + (fx * mz + rx * mx) * speed, -5800, 5800);
-  let nz = THREE.MathUtils.clamp(z + (fz * mz + rz * mx) * speed, -1700, 1700);
+  let nz = THREE.MathUtils.clamp(z + (fz * mz + rz * mx) * speed, -5800, 5800);
 
   let tx = nx, tz = nz;
   for (let pass = 0; pass < 3; pass++) {
@@ -836,29 +783,7 @@ function animate() {
     sun.shadow.camera.updateProjectionMatrix();
   }
 
-  for (const b of birds) {
-    const u = b.userData;
-    const t = elapsed * u.speed + u.phase;
-    b.position.set(
-      u.cx + Math.cos(t) * u.radius,
-      heightAt(u.cx, u.cz) + u.height + Math.sin(t * 1.7) * 3.5,
-      u.cz + Math.sin(t) * u.radius
-    );
-    b.lookAt(b.position.x + Math.cos(t + 0.1), b.position.y, b.position.z + Math.sin(t + 0.1));
-  }
-
-  for (const d of deer) {
-    const u = d.userData;
-    const t = elapsed * u.speed * 0.15 + u.phase;
-    const wx = u.baseX + Math.cos(t) * u.wanderR;
-    const wz = u.baseZ + Math.sin(t * 0.7) * u.wanderR;
-    d.position.x = wx;
-    d.position.z = wz;
-    d.position.y = heightAt(wx, wz);
-    const dx = Math.cos(t + 0.2) - Math.cos(t);
-    const dz = Math.sin((t + 0.2) * 0.7) - Math.sin(t * 0.7);
-    d.rotation.y = Math.atan2(dx, dz);
-  }
+  updateWildlife(wildlife, elapsed, dt, x, z, heightAt);
 
   waterMat.uniforms.uTime.value = elapsed;
 
