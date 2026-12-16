@@ -7,6 +7,9 @@ function rng(seed) {
 }
 
 function makeWindy(material, strength = 0.12) {
+  // Strength is baked into the shader source, so it must be part of the cache
+  // key; otherwise every windy material shares the first-compiled program.
+  material.customProgramCacheKey = () => 'biomeWind:' + strength.toFixed(3);
   material.onBeforeCompile = shader => {
     shader.uniforms.uBiomeWind = { value: 0 };
     material.userData.windShader = shader;
@@ -168,6 +171,12 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
     [reeds,rc],[cattailStems,cs],[cattailHeads,ch],[heather,ha],
     [bloomsA,ba],[bloomsB,bb],[alpine,ac],[scree,sc],[dune,dc]
   ];
+  // Draw distances (metres) used by the spatial chunker in render-utils.js.
+  const drawDistance = new Map([[reeds,520],[cattailStems,450],[cattailHeads,450],[heather,850],[bloomsA,380],[bloomsB,380],[alpine,700],[scree,1100],[dune,520]]);
+  for (const [mesh, dist] of drawDistance) {
+    mesh.userData.drawDistance = mobile ? dist * 0.7 : dist;
+    mesh.userData.cellSize = 450;
+  }
   for (const [mesh,count] of meshes) {
     mesh.count=count; mesh.instanceMatrix.needsUpdate=true;
     mesh.castShadow=!mobile; mesh.receiveShadow=true; scene.add(mesh);

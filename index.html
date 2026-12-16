@@ -62,6 +62,9 @@ import { buildTreeSpecies, updateTreeWind } from './tree-assets.js';
 import { buildWildlife, updateWildlife } from './wildlife.js';
 import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
+import { createAtmosphere } from './atmosphere.js';
+import { createGrassField } from './grass-field.js';
+import { chunkInstancedMeshes, updateChunkVisibility, addFoliageShading } from './render-utils.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const isMobile = matchMedia('(pointer: coarse)').matches || (hasTouch && !matchMedia('(pointer: fine)').matches);
@@ -80,34 +83,40 @@ Math.random = () => { randomState = (randomState * 1664525 + 1013904223) >>> 0; 
 
 // ── Scene & renderer ──────────────────────────────────────────────
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x6a8a82);
-scene.fog = new THREE.FogExp2(0x6a8a82, 0.00048);
+scene.background = new THREE.Color(0x0b1220);
+// Fog colour and density come from the atmosphere module; FogExp2 just enables the fog chunks.
+scene.fog = new THREE.FogExp2(0x6a8a82, 0.0004);
 
-const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.08, 6800);
+const BASE_FOV = 68;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.08, 6800);
 const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.7 : 2.25));
-renderer.shadowMap.enabled = true;
+const pixelRatioCap = isMobile ? 1.5 : 2;
+renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
+renderer.shadowMap.enabled = !isMobile;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMappingExposure = 1.12;
-renderer.info.autoReset = true;
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.0;
 document.body.appendChild(renderer.domElement);
+if (new URLSearchParams(location.search).has('debug')) window.__explorer = { THREE, scene, camera, renderer };
+
+// ── Sky, sun, moon & aerial perspective ───────────────────────────
+// The sun and moon are placed from the device clock and date, so day length
+// and moon phase follow the real seasons.
+const atmosphere = createAtmosphere(THREE, { scene, isMobile, latitude: 47 });
 
 // ── Lighting ──────────────────────────────────────────────────────
 const hemi = new THREE.HemisphereLight(0xc8dce8, 0x3e4a30, 0.9);
 scene.add(hemi);
 
+// Single shadow-casting key light: the sun by day, the moon by night.
+// It is re-centred on the player every frame.
 const sun = new THREE.DirectionalLight(0xffe8c8, 2.0);
-sun.position.set(-120, 180, 90);
 scene.add(sun);
 scene.add(sun.target);
-
-const moon = new THREE.DirectionalLight(0xa0b8d0, 0.18);
-moon.position.set(80, 60, -100);
-scene.add(moon);
+const SHADOW_EXTENT = 170;
+const SHADOW_MAP_SIZE = 2048;
 
 // High-altitude cloudscape: a shared soft texture keeps this inexpensive.
 const cloudCanvas = document.createElement('canvas');
@@ -142,48 +151,19 @@ for (let i = 0; i < cloudCount; i++) {
   clouds.push(cloud);
 }
 
-// A fixed, seeded alien sky. One point cloud keeps this to a single draw call;
-// it is centred on the player so it behaves like a distant celestial sphere.
-function starRng(seed) {
-  let state = seed >>> 0;
-  return () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296);
-}
-const starRandom = starRng(0x7e57a11);
-const starPositions = [];
-const starSizes = [];
-const starCount = isMobile ? 720 : 1500;
-for (let i = 0; i < starCount; i++) {
-  const azimuth = starRandom() * Math.PI * 2;
-  const elevation = 0.025 + Math.pow(starRandom(), 0.72) * (Math.PI * 0.485);
-  const radius = 6100;
-  const horizontal = Math.cos(elevation) * radius;
-  starPositions.push(Math.cos(azimuth) * horizontal, Math.sin(elevation) * radius, Math.sin(azimuth) * horizontal);
-  starSizes.push(0.7 + Math.pow(starRandom(), 3) * 1.9);
-}
-const starGeometry = new THREE.BufferGeometry();
-starGeometry.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
-starGeometry.setAttribute('size', new THREE.Float32BufferAttribute(starSizes, 1));
-const starMaterial = new THREE.PointsMaterial({
-  color: 0xd9e8f4, size: 2.0, sizeAttenuation: false,
-  transparent: true, opacity: 0, depthWrite: false, depthTest: true, fog: false,
-  blending: THREE.AdditiveBlending
-});
-const starField = new THREE.Points(starGeometry, starMaterial);
-starField.frustumCulled = false;
-starField.renderOrder = 2;
-scene.add(starField);
-
 if (!isMobile) {
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.left = -220;
-  sun.shadow.camera.right = 220;
-  sun.shadow.camera.top = 220;
-  sun.shadow.camera.bottom = -220;
-  sun.shadow.camera.near = 10;
-  sun.shadow.camera.far = 560;
-  sun.shadow.bias = -0.00035;
+  sun.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+  sun.shadow.camera.left = -SHADOW_EXTENT;
+  sun.shadow.camera.right = SHADOW_EXTENT;
+  sun.shadow.camera.top = SHADOW_EXTENT;
+  sun.shadow.camera.bottom = -SHADOW_EXTENT;
+  sun.shadow.camera.near = 1;
+  sun.shadow.camera.far = 1100;
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.04;
   sun.shadow.radius = 2.5;
+  sun.shadow.camera.updateProjectionMatrix();
 }
 
 // ── Materials ─────────────────────────────────────────────────────
@@ -205,36 +185,88 @@ for (const foliageMat of windMaterials) {
 }
 function updateFoliageWind(t) { for (const m of windMaterials) if (m.userData.windShader) m.userData.windShader.uniforms.uWindTime.value = t; }
 
-// Procedural ground texture with more variation
+// Procedural ground detail. This is a neutral luminance map (not a colour):
+// vertex colours carry the hue, the map only adds grain, clods and pebbles.
+// It previously held dark green, which multiplied with the dark vertex
+// colours and left the land almost black.
 const soilCanvas = document.createElement('canvas');
 soilCanvas.width = soilCanvas.height = 1024;
 const sctx = soilCanvas.getContext('2d');
-sctx.fillStyle = '#6a7854';
+// The texture uses its own generator; the world generator is then advanced by
+// exactly as many draws as the original soil texture consumed (260000 × 5), so
+// every tree, rock and plant keeps its established position in the world.
+let soilSeed = 0x5011d;
+const soilRandom = () => ((soilSeed = (soilSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
+for (let i = 0; i < 260000 * 5; i++) Math.random();
+sctx.fillStyle = 'rgb(220,220,220)';
 sctx.fillRect(0, 0, 1024, 1024);
-for (let i = 0; i < 260000; i++) {
-  const v = 48 + Math.random() * 90;
-  sctx.fillStyle = `rgba(${Math.floor(v * 0.72)},${Math.floor(v)},${Math.floor(v * 0.52)},${Math.random() * 0.22})`;
-  const r = 0.35 + Math.random() * 2.6;
+for (let i = 0; i < 160000; i++) {
+  const v = 110 + soilRandom() * 145;
+  sctx.fillStyle = `rgba(${v | 0},${v | 0},${v | 0},${0.12 + soilRandom() * 0.38})`;
+  const r = 0.4 + soilRandom() * 2.4;
+  const px = soilRandom() * 1024, py = soilRandom() * 1024;
   sctx.beginPath();
-  sctx.arc(Math.random() * 1024, Math.random() * 1024, r, 0, Math.PI * 2);
+  sctx.arc(px, py, r, 0, Math.PI * 2);
   sctx.fill();
+}
+// Broad soft mottling so the tile does not read as uniform static.
+for (let i = 0; i < 140; i++) {
+  const v = 165 + soilRandom() * 80;
+  const px = soilRandom() * 1024, py = soilRandom() * 1024, r = 20 + soilRandom() * 90;
+  const g = sctx.createRadialGradient(px, py, 0, px, py, r);
+  g.addColorStop(0, `rgba(${v | 0},${v | 0},${v | 0},0.18)`);
+  g.addColorStop(1, `rgba(${v | 0},${v | 0},${v | 0},0)`);
+  sctx.fillStyle = g;
+  sctx.fillRect(px - r, py - r, r * 2, r * 2);
 }
 const soilTex = new THREE.CanvasTexture(soilCanvas);
 soilTex.wrapS = soilTex.wrapT = THREE.RepeatWrapping;
-soilTex.repeat.set(160, 160);
-soilTex.colorSpace = THREE.SRGBColorSpace;
+soilTex.repeat.set(1400, 1400);
+soilTex.anisotropy = 8;
+soilTex.colorSpace = THREE.NoColorSpace;
 groundMat.map = soilTex;
-groundMat.bumpMap = soilTex;
-groundMat.bumpScale = 0.12;
 groundMat.roughness = 1;
 groundMat.color.set(0xffffff);
+// World-space terrain shading: two detail scales (to hide tiling), macro
+// lush/dry/soil variation from value noise, and a darker grain in hollows.
+groundMat.onBeforeCompile = shader => {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>
+varying vec3 vGroundWorld;
+float gHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float gNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1, 0)), u.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), u.x), u.y);
+}`)
+    .replace('#include <map_fragment>', `
+  vec2 gw = vGroundWorld.xz;
+  float gDetailA = texture2D(map, gw / 8.5).r;
+  float gDetailB = texture2D(map, gw / 47.0 + vec2(0.31, 0.17)).r;
+  float gDetail = gDetailA * 0.55 + gDetailB * 0.45;`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+  float gMacro = gNoise(gw * 0.0045) * 0.6 + gNoise(gw * 0.019) * 0.3 + gNoise(gw * 0.09) * 0.1;
+  float gPatch = gNoise(gw * 0.06 + 13.7);
+  vec3 gBase = diffuseColor.rgb;
+  vec3 gLush = gBase * vec3(0.86, 1.07, 0.8);
+  vec3 gDry = gBase * vec3(1.2, 1.1, 0.78);
+  diffuseColor.rgb = mix(gLush, gDry, smoothstep(0.32, 0.74, gMacro));
+  // Occasional bare-earth patches.
+  diffuseColor.rgb = mix(diffuseColor.rgb, gBase * vec3(1.05, 0.88, 0.72) * 0.85, smoothstep(0.72, 0.86, gPatch) * 0.55);
+  diffuseColor.rgb *= 0.2 + gDetail * 0.95;`);
+};
 groundMat.needsUpdate = true;
 
 // ── Terrain — more dramatic mountains, valleys, rolling hills ─────
 const SIZE = 12000;
 const SEG = isMobile ? 540 : 900;
 
-function heightAt(x, z) {
+// Analytic land shape. Gameplay and placement use heightAt() below, which
+// samples the rendered triangles so feet, plants and rocks sit on the visible ground.
+function analyticHeight(x, z) {
   // Broad rolling base
   const broad = 12 * Math.sin(x * 0.0028 + 1.0) * Math.cos(z * 0.0025) +
                 8 * Math.sin((x + z) * 0.0048) +
@@ -297,10 +329,25 @@ function forestDensity(x, z) {
 const terrainGeo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
 terrainGeo.rotateX(-Math.PI / 2);
 const pos = terrainGeo.attributes.position;
+const terrainHeights = new Float32Array(pos.count);
 for (let i = 0; i < pos.count; i++) {
-  pos.setY(i, heightAt(pos.getX(i), pos.getZ(i)));
+  const h = analyticHeight(pos.getX(i), pos.getZ(i));
+  pos.setY(i, h);
+  terrainHeights[i] = h;
 }
 terrainGeo.computeVertexNormals();
+const TERRAIN_STEP = SIZE / SEG;
+// Exact height of the rendered terrain: interpolates the same two triangles
+// per grid quad that PlaneGeometry emits (a,b,d) and (b,c,d).
+function heightAt(x, z) {
+  const fx = (x + SIZE / 2) / TERRAIN_STEP, fz = (z + SIZE / 2) / TERRAIN_STEP;
+  if (fx < 0 || fz < 0 || fx >= SEG || fz >= SEG) return analyticHeight(x, z);
+  const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz;
+  const row = SEG + 1, a = iz * row + ix;
+  const ha = terrainHeights[a], hb = terrainHeights[a + row], hc = terrainHeights[a + row + 1], hd = terrainHeights[a + 1];
+  if (u + v < 1) return ha + (hd - ha) * u + (hb - ha) * v;
+  return hc + (hb - hc) * (1 - u) + (hd - hc) * (1 - v);
+}
 // Elevation- and slope-aware colour variation gives the land a more natural material read.
 const terrainNormals = terrainGeo.attributes.normal;
 const terrainColours = new Float32Array(pos.count * 3);
@@ -323,6 +370,34 @@ terrainGeo.setAttribute('color', new THREE.BufferAttribute(terrainColours, 3));
 const terrain = new THREE.Mesh(terrainGeo, groundMat);
 terrain.receiveShadow = true;
 scene.add(terrain);
+
+// Bake the terrain into textures for GPU-side placement (dense grass field):
+// exact vertex heights, plus ground colour (sqrt-encoded) and grass density.
+const terrainHeightTexture = new THREE.DataTexture(terrainHeights, SEG + 1, SEG + 1, THREE.RedFormat, THREE.FloatType);
+terrainHeightTexture.needsUpdate = true;
+const groundData = new Uint8Array(pos.count * 4);
+const grassBiomeDensity = { temperate: 1, highlands: 0.85, wetlands: 0.9, heath: 0.55, pinewood: 0.42, alpine: 0.3, coast: 0.6 };
+for (let i = 0; i < pos.count; i++) {
+  const gx = pos.getX(i), gz = pos.getZ(i), gh = terrainHeights[i];
+  const slope = 1 - Math.max(0, terrainNormals.getY(i));
+  const biome = biomeAt(gx, gz);
+  let d = grassBiomeDensity[biome];
+  if (biome === 'coast' && gx > 4680) d = 0;
+  d *= 1 - THREE.MathUtils.smoothstep(slope, 0.22, 0.42);
+  d *= 1 - THREE.MathUtils.smoothstep(gh, 24, 40);
+  if (gh < -1.5) d = 0;
+  d *= THREE.MathUtils.smoothstep(Math.abs(gx - riverX(gz)), 16, 25);
+  d *= 1 - 0.55 * THREE.MathUtils.smoothstep(forestDensity(gx, gz), 0.55, 0.9);
+  for (let k = 0; k < 3; k++) groundData[i * 4 + k] = Math.round(Math.sqrt(Math.min(1, terrainColours[i * 3 + k])) * 255);
+  groundData[i * 4 + 3] = Math.round(THREE.MathUtils.clamp(d, 0, 1) * 255);
+}
+const groundTexture = new THREE.DataTexture(groundData, SEG + 1, SEG + 1, THREE.RGBAFormat);
+groundTexture.magFilter = groundTexture.minFilter = THREE.LinearFilter;
+groundTexture.needsUpdate = true;
+const grassField = createGrassField(THREE, {
+  scene, heightTexture: terrainHeightTexture, groundTexture,
+  terrainSize: SIZE, terrainSegments: SEG, isMobile
+});
 
 // ── River — forced downhill flow ──────────────────────────────────
 function riverX(z) {
@@ -883,6 +958,23 @@ console.info('Biome vegetation ready', biomeAssets);
 const wildlife = buildWildlife(THREE, { scene, heightAt, riverX, biomeAt, isMobile });
 console.info('Wildlife ready', { creatures: wildlife.creatures.length, birds: wildlife.birds.length });
 
+// ── Render preparation: shading, spatial chunks, atmosphere ───────
+const sunDirUniform = atmosphere.uniforms.uSunDir;
+leafMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.6, translucency: 0.4 }));
+pineMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -0.5, aoHigh: 0.45, aoStrength: 0.5, translucency: 0.15 }));
+treeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.6, translucency: 0.4 }));
+grassMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: 0, aoHigh: 0.6, aoStrength: 0.62, tipTint: [1.18, 1.12, 0.84], translucency: 0.45, jitter: 0.2 }));
+addFoliageShading(shrub.material, sunDirUniform, { aoLow: -1, aoHigh: 0.8, aoStrength: 0.55, translucency: 0.25 });
+biomeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: 0, aoHigh: 1.2, aoStrength: 0.5, tipTint: [1.12, 1.08, 0.88], translucency: 0.35 }));
+
+// Small props only need drawing nearby; grass uses small cells so its cut-off is tight.
+grassMeshes.forEach(m => { m.userData.drawDistance = isMobile ? 220 : 340; m.userData.cellSize = 260; });
+flowerMeshes.forEach(m => { m.userData.drawDistance = isMobile ? 180 : 280; m.userData.cellSize = 400; });
+shrub.userData.drawDistance = isMobile ? 900 : 1500;
+rock.userData.drawDistance = isMobile ? 1200 : 2200;
+const distanceChunks = chunkInstancedMeshes(THREE, scene, { cellSize: 1400 });
+atmosphere.attachScene(scene);
+
 // ── Player state & local persistence ──────────────────────────────
 const PLAYER_SAVE_KEY = 'explorer.player.v1';
 let savedPlayer = null;
@@ -1093,6 +1185,27 @@ for (let bearing = -360; bearing <= 720; bearing += 5) {
   }
 }
 
+// Keep the shadow frustum centred on the player, snapped to whole shadow-map
+// texels in light space so shadow edges do not crawl as you walk.
+const _lightBasis = new THREE.Matrix4();
+const _lx = new THREE.Vector3(), _ly = new THREE.Vector3(), _lz = new THREE.Vector3();
+const _focus = new THREE.Vector3();
+const _zero = new THREE.Vector3();
+const _upY = new THREE.Vector3(0, 1, 0);
+function updateKeyLight(dir) {
+  _focus.set(x, camera.position.y - 1.6, z);
+  _lightBasis.lookAt(dir, _zero, _upY);
+  _lightBasis.extractBasis(_lx, _ly, _lz);
+  const texel = (SHADOW_EXTENT * 2) / SHADOW_MAP_SIZE;
+  const px = Math.round(_focus.dot(_lx) / texel) * texel;
+  const py = Math.round(_focus.dot(_ly) / texel) * texel;
+  const pz = _focus.dot(_lz);
+  _focus.copy(_lx).multiplyScalar(px).addScaledVector(_ly, py).addScaledVector(_lz, pz);
+  sun.target.position.copy(_focus);
+  sun.position.copy(_focus).addScaledVector(dir, 500);
+  sun.target.updateMatrixWorld();
+}
+
 // ── Animation loop ────────────────────────────────────────────────
 const clock = new THREE.Clock();
 let elapsed = 0;
@@ -1103,48 +1216,28 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.045);
   elapsed += dt;
 
-  // Day / night follows the device's actual local wall clock at 1:1 speed.
+  // Day / night follows the device's actual local wall clock and date at 1:1 speed.
   // Reading Date each frame also handles background tabs, timezone changes and DST.
   const localNow = new Date();
   const mins = localNow.getHours() * 60 + localNow.getMinutes();
-  const exactLocalMinutes = mins + localNow.getSeconds() / 60 + localNow.getMilliseconds() / 60000;
-  const dayPhase = (((exactLocalMinutes - 360) / 1440) * Math.PI * 2 + Math.PI * 2) % (Math.PI * 2);
-  const sunHeight = Math.sin(dayPhase - 0.4);
-  const daylight = Math.max(0, sunHeight);
-  const night = Math.max(0, -sunHeight);
+  const atmo = atmosphere.update(localNow, camera.position);
+  const daylight = atmo.daylight;
 
-  // One full celestial rotation per real-world day: identical star patterns
-  // recur every night and travel together across the sky from east to west.
-  starField.position.copy(camera.position);
-  starField.rotation.y = dayPhase;
-  starMaterial.opacity = THREE.MathUtils.smoothstep(night, 0.12, 0.82) * 0.96;
+  sun.color.copy(atmo.keyColour);
+  sun.intensity = atmo.keyIntensity;
+  hemi.color.copy(atmo.ambientSky);
+  hemi.groundColor.copy(atmo.ambientGround);
+  hemi.intensity = atmo.ambientIntensity;
+  // Gentle eye adaptation: the eye opens up at night so moonlit land stays readable.
+  renderer.toneMappingExposure = elapsed < 0.5 ? atmo.exposure
+    : renderer.toneMappingExposure + (atmo.exposure - renderer.toneMappingExposure) * Math.min(1, dt * 0.8);
+  scene.background.copy(atmosphere.uniforms.uHorizon.value);
+  scene.fog.color.copy(atmosphere.uniforms.uHorizon.value);
 
-  const daySky = new THREE.Color(0x7a9a92);
-  const duskSky = new THREE.Color(0xc48a5a);
-  const nightSky = new THREE.Color(0x101820);
-  let skyCol;
-  if (daylight > 0.15) {
-    skyCol = daySky.clone().lerp(duskSky, Math.max(0, 1 - daylight * 2.2));
-  } else {
-    skyCol = duskSky.clone().lerp(nightSky, Math.min(1, night * 1.8));
-  }
-  scene.background.copy(skyCol);
-  scene.fog.color.copy(skyCol);
-  cloudMaterial.color.copy(skyCol).lerp(new THREE.Color(0xffffff), 0.72);
-  cloudMaterial.opacity = 0.22 + daylight * 0.38;
-  scene.fog.density = 0.00042 + night * 0.00038;
-
-  sun.intensity = 0.22 + daylight * 1.95;
-  sun.color.setHex(daylight > 0.3 ? 0xffe8c8 : 0xffb070);
-  hemi.intensity = 0.32 + daylight * 0.75;
-  moon.intensity = 0.08 + night * 0.3;
-
-  const sunAngle = dayPhase;
-  sun.position.set(
-    Math.cos(sunAngle) * 240,
-    Math.max(10, Math.sin(sunAngle) * 200),
-    Math.sin(sunAngle * 0.7) * 130
-  );
+  // Clouds pick up the sun's colour at dawn and dusk and sink into blue-grey at night.
+  cloudMaterial.color.copy(atmosphere.uniforms.uHorizon.value).lerp(atmo.sunColour, (0.35 + 0.25 * daylight) * (1 - atmo.night))
+    .multiplyScalar(0.55 + 0.75 * daylight + 0.6 * atmo.night * atmo.moonIllumination);
+  cloudMaterial.opacity = 0.35 + daylight * 0.3;
 
   // Movement
   let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + jx;
@@ -1225,11 +1318,13 @@ function animate() {
     torchTarget.position.copy(camera.position).addScaledVector(_torchDirection, 32);
   }
 
-  if (!isMobile) {
-    sun.target.position.set(x, 0, z);
-    sun.shadow.camera.updateProjectionMatrix();
-  }
+  updateKeyLight(atmo.keyDir);
 
+  updateChunkVisibility(distanceChunks, camera.position);
+  for (const c of wildlife.creatures) {
+    const dx = c.mesh.position.x - x, dz = c.mesh.position.z - z;
+    c.mesh.visible = dx * dx + dz * dz < 650 * 650;
+  }
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt);
 
   waterMat.uniforms.uTime.value = elapsed;
@@ -1244,6 +1339,7 @@ function animate() {
     if (cloud.position.x > 5700) cloud.position.x = -5700;
   }
 
+  grassField.update(elapsed, camera.position);
   updateFoliageWind(elapsed);
   updateTreeWind(elapsed, treeAssets.windMaterials);
   updateBiomeWind(elapsed, biomeAssets.windMaterials);
@@ -1259,11 +1355,7 @@ function animate() {
   document.getElementById('clock').textContent =
     String(localNow.getHours()).padStart(2, '0') + ':' + String(localNow.getMinutes()).padStart(2, '0');
 
-  let weather = 'CLEAR';
-  if (daylight < 0.05) weather = 'NIGHT';
-  else if (daylight < 0.25) weather = mins < 420 || mins > 1080 ? 'DUSK' : 'DAWN';
-  else if (daylight < 0.5) weather = 'OVERCAST';
-  document.getElementById('weather').textContent = weather;
+  document.getElementById('weather').textContent = atmo.phaseName;
 
   const heading = ((yaw % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) * 180 / Math.PI;
   document.getElementById('compass-track').style.transform = 'translate3d(' + (-heading * 2.4) + 'px,0,0)';
