@@ -834,6 +834,8 @@ function animate() {
   }
   scene.background.copy(skyCol);
   scene.fog.color.copy(skyCol);
+  cloudMaterial.color.copy(skyCol).lerp(new THREE.Color(0xffffff), 0.72);
+  cloudMaterial.opacity = 0.22 + daylight * 0.38;
   scene.fog.density = 0.00042 + night * 0.00038;
 
   sun.intensity = 0.22 + daylight * 1.95;
