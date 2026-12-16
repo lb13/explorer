@@ -6,15 +6,33 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 ## Features
 
-- Procedural rolling terrain with multiple ridges and a valley
-- Animated river with soft banks
-- Dense instanced vegetation (broadleaf trees, pines, shrubs, grass, wildflowers)
-- Rocks and collision with trees/rocks
-- Full day/night cycle with shifting sky, fog, sun colour and intensity
-- Simple wildlife (circling birds + wandering deer)
-- Stamina-based sprinting, subtle head-bob, compass, and time-of-day HUD
-- Desktop (WASD + mouse) and touch controls
-- Device-aware rendering for reasonable mobile performance
+- Procedural rolling terrain with mountain ranges, valleys and seven biomes
+- A river carved into the land along its whole course, with banks and a gorge where it crosses the northern range
+- An eastern coast whose beach shelves into the sea, with surf along the waterline
+- Physically placed sun and moon driven by your device's clock **and date**: day length changes with the seasons, the moon shows its real phase, and the stars wheel around the pole
+- Gradient sky, sun disk and halo, and height-based aerial haze shared by every surface, so distant ridges fade into the horizon and valleys hold mist
+- Dense wind-blown grass around the player, coloured by the land beneath it
+- Instanced woodland (oak, birch, pine, broadleaf), shrubs, ferns, rocks and biome plants, with soft canopy shading and backlit leaves
+- Water that reflects the sky and glints in the sun
+- Biome-aware wildlife (deer, foxes, hares, birds)
+- Smoothed walking with momentum, slope and wading resistance, stride-matched head-bob and landing dip
+- Stamina-based sprinting, compass, time-of-day HUD, torch, procedural ambient audio
+- Desktop (WASD + mouse) and touch controls; device-aware rendering for mobile
+
+## Code layout
+
+| File | Purpose |
+| --- | --- |
+| `index.html` | World generation (terrain, river, coast, vegetation placement), player, HUD, main loop |
+| `atmosphere.js` | Sun/moon/star positions, sky dome, shared fog and scattering, light colour script |
+| `grass-field.js` | GPU grass that follows the player, placed from baked terrain textures |
+| `render-utils.js` | Spatial chunking and draw-distance culling for instanced meshes; foliage shading |
+| `tree-assets.js`, `biome-assets.js`, `environment-assets.js` | Instanced vegetation and props |
+| `wildlife.js`, `audio.js` | Animals and procedural sound |
+
+The world is seeded: generation uses a fixed random sequence and the original analytic terrain height, so every tree and rock stays in the same place between visits. After generation, objects are settled onto the rendered ground.
+
+Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console.
 
 ## Run locally
 

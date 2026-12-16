@@ -1084,9 +1084,11 @@ let z = savedPlayer ? THREE.MathUtils.clamp(savedPlayer.z, -5800, 5800) : 180;
 let yaw = savedPlayer && Number.isFinite(savedPlayer.yaw) ? savedPlayer.yaw : 0;
 let pitch = savedPlayer && Number.isFinite(savedPlayer.pitch) ? THREE.MathUtils.clamp(savedPlayer.pitch, -1.35, 1.35) : 0;
 let vy = 0, onGround = true, locked = false;
+let moveVX = 0, moveVZ = 0, stridePhase = 0, bobWeight = 0, landingDip = 0;
 const keys = {};
 let stamina = 1, sprinting = false;
-camera.position.set(x, heightAt(x, z) + 1.72, z);
+let bodyY = heightAt(x, z) + 1.72;
+camera.position.set(x, bodyY, z);
 camera.rotation.order = 'YXZ';
 camera.rotation.set(pitch, yaw, 0);
 
@@ -1296,6 +1298,14 @@ function updateKeyLight(dir) {
   sun.target.updateMatrixWorld();
 }
 
+const hud = {
+  coords: document.getElementById('coords'), clock: document.getElementById('clock'),
+  weather: document.getElementById('weather'), compass: document.getElementById('compass-track'),
+  stamina: document.getElementById('stamina'), stamFill: document.getElementById('stamFill'),
+  hint: document.getElementById('hint')
+};
+function setHudText(el, text) { if (el.textContent !== text) el.textContent = text; }
+
 // ── Animation loop ────────────────────────────────────────────────
 const clock = new THREE.Clock();
 let elapsed = 0;
@@ -1344,12 +1354,29 @@ function animate() {
     sprinting = false;
   }
 
-  const speed = (sprinting ? 11.5 : 5.8) * dt * (0.85 + stamina * 0.15);
+  // Smoothed walking: velocity eases toward the input rather than snapping, the
+  // body slows climbing steep ground and wading, and is a little lighter downhill.
   const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
   const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  const wishX = fx * mz + rx * mx, wishZ = fz * mz + rz * mx;
+  const wishLen = Math.hypot(wishX, wishZ);
+  let terrainFactor = 1;
+  if (wishLen > 0.01) {
+    const ahead = heightAt(x + wishX / wishLen * 1.5, z + wishZ / wishLen * 1.5);
+    const grade = (ahead - heightAt(x, z)) / 1.5;
+    terrainFactor = grade > 0 ? 1 - THREE.MathUtils.clamp(grade * 1.2, 0, 0.55) : 1 + THREE.MathUtils.clamp(-grade * 0.3, 0, 0.1);
+  }
+  const wading = Math.abs(x - riverX(z)) < 13 || heightAt(x, z) < SEA_LEVEL;
+  if (wading) terrainFactor *= 0.55;
+  const topSpeed = (sprinting ? 11.5 : 5.8) * (0.85 + stamina * 0.15) * terrainFactor;
+  const accel = onGround ? (wishLen > 0.01 ? 9 : 12) : 1.5;
+  const blend = 1 - Math.exp(-accel * dt);
+  moveVX += (wishX * topSpeed - moveVX) * blend;
+  moveVZ += (wishZ * topSpeed - moveVZ) * blend;
+  const groundSpeed = Math.hypot(moveVX, moveVZ);
 
-  let nx = THREE.MathUtils.clamp(x + (fx * mz + rx * mx) * speed, -5800, 5800);
-  let nz = THREE.MathUtils.clamp(z + (fz * mz + rz * mx) * speed, -5800, 5800);
+  let nx = THREE.MathUtils.clamp(x + moveVX * dt, -5800, 5800);
+  let nz = THREE.MathUtils.clamp(z + moveVZ * dt, -5800, 5800);
 
   let tx = nx, tz = nz;
   for (let pass = 0; pass < 3; pass++) {
@@ -1374,12 +1401,19 @@ function animate() {
   z = THREE.MathUtils.clamp(tz, -5800, 5800);
 
   const floor = heightAt(x, z) + 1.72;
-  if (keys.Space && onGround) { vy = 6.8; onGround = false; }
+  if (keys.Space && onGround && !wading) { vy = 6.8; onGround = false; }
   vy -= 18.5 * dt;
-  let py = camera.position.y + vy * dt;
-  if (py < floor) { py = floor; vy = 0; onGround = true; }
+  bodyY += vy * dt;
+  // Walking off a small rise keeps you grounded instead of launching you.
+  if (onGround && bodyY > floor && bodyY - floor < 0.35 && vy <= 0) bodyY = floor;
+  if (bodyY < floor) {
+    if (!onGround && vy < -4) landingDip = Math.min(0.22, -vy * 0.022);
+    bodyY = floor; vy = 0; onGround = true;
+  } else if (bodyY > floor + 0.35) {
+    onGround = false;
+  }
 
-  const moving = len > 0.08 && onGround;
+  const moving = groundSpeed > 0.4 && onGround;
   const riverDistance = Math.abs(x - riverX(z));
   const riverProximity = 1 - THREE.MathUtils.smoothstep(riverDistance, 18, 190);
   const coastProximity = THREE.MathUtils.smoothstep(x, 4650, 5550);
@@ -1396,11 +1430,23 @@ function animate() {
     moving, sprinting, surface: footstepSurface,
     speed: moving ? (sprinting ? 1 : 0.55) : 0
   });
-  const bob = moving ? Math.sin(elapsed * (sprinting ? 11 : 7.5)) * (sprinting ? 0.045 : 0.028) : 0;
-  camera.position.set(x, py + bob, z);
+  // Head-bob follows distance walked (one cycle per two steps), with a gentle
+  // sway, a dip on landing, and a slightly wider view while running.
+  stridePhase += groundSpeed * dt * (Math.PI / 1.45);
+  const bobAmount = moving ? THREE.MathUtils.clamp(groundSpeed / 11.5, 0, 1) : 0;
+  bobWeight += (bobAmount - bobWeight) * Math.min(1, dt * 6);
+  const bob = Math.abs(Math.sin(stridePhase)) * 0.055 * bobWeight - 0.02 * bobWeight;
+  const sway = Math.sin(stridePhase) * 0.02 * bobWeight;
+  landingDip *= Math.exp(-dt * 7);
+  camera.position.set(x + Math.cos(yaw) * sway, bodyY + bob - landingDip, z - Math.sin(yaw) * sway);
 
   camera.rotation.order = 'YXZ';
-  camera.rotation.set(pitch, yaw, 0);
+  camera.rotation.set(pitch, yaw, Math.sin(stridePhase) * 0.004 * bobWeight);
+  const targetFov = BASE_FOV + (sprinting && moving ? 5 : 0);
+  if (Math.abs(camera.fov - targetFov) > 0.01) {
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4);
+    camera.updateProjectionMatrix();
+  }
 
   if (torchOn) {
     camera.getWorldDirection(_torchDirection);
@@ -1440,29 +1486,25 @@ function animate() {
     lastPlayerSave = elapsed;
   }
 
-  document.getElementById('coords').textContent = 'X ' + Math.round(x) + ' · Y ' + Math.round(heightAt(x, z)) + ' · Z ' + Math.round(z);
-
-  document.getElementById('clock').textContent =
-    String(localNow.getHours()).padStart(2, '0') + ':' + String(localNow.getMinutes()).padStart(2, '0');
-
-  document.getElementById('weather').textContent = atmo.phaseName;
+  // HUD text only touches the DOM when it actually changes.
+  setHudText(hud.coords, 'X ' + Math.round(x) + ' · Y ' + Math.round(currentHeight) + ' · Z ' + Math.round(z));
+  setHudText(hud.clock, String(localNow.getHours()).padStart(2, '0') + ':' + String(localNow.getMinutes()).padStart(2, '0'));
+  setHudText(hud.weather, atmo.phaseName);
 
   // yaw increases when turning left (anticlockwise from above), bearings increase clockwise.
   const heading = (((-yaw) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) * 180 / Math.PI;
-  document.getElementById('compass-track').style.transform = 'translate3d(' + (-heading * 2.4) + 'px,0,0)';
+  hud.compass.style.transform = 'translate3d(' + (-heading * 2.4).toFixed(1) + 'px,0,0)';
 
-  const stamEl = document.getElementById('stamina');
-  const fill = document.getElementById('stamFill');
   if (sprinting || stamina < 0.98) {
-    stamEl.style.opacity = '1';
-    fill.style.width = (stamina * 100) + '%';
-  } else {
-    stamEl.style.opacity = '0';
+    hud.stamina.style.opacity = '1';
+    hud.stamFill.style.width = (stamina * 100).toFixed(1) + '%';
+  } else if (hud.stamina.style.opacity !== '0') {
+    hud.stamina.style.opacity = '0';
   }
 
   if (hintTimer > 0) {
     hintTimer -= dt;
-    if (hintTimer <= 0) document.getElementById('hint').style.opacity = '0';
+    if (hintTimer <= 0) hud.hint.style.opacity = '0';
   }
 
   renderer.render(scene, camera);
@@ -1473,7 +1515,7 @@ animate();
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(devicePixelRatio, isMobile ? 1.35 : 2));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
   renderer.setSize(innerWidth, innerHeight);
 });
 </script>
