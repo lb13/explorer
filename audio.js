@@ -518,6 +518,35 @@ export function createAudioSystem() {
     CALLS[name](voice(Math.max(-1, Math.min(1, pan)), 1 - d * 0.9), 0.15 + 0.85 * (1 - d) * (1 - d));
   }
 
+  // A colossal footfall a long way off: more felt than heard. level 0–1.
+  function thud(level, pan = 0) {
+    if (!started || !ctx || ctx.state !== 'running' || level < 0.003) return;
+    const t = ctx.currentTime + 0.02;
+    const dest = voice(Math.max(-1, Math.min(1, pan)) * 0.6, 0.05);
+    const out = ctx.createGain(); out.gain.value = Math.min(1, level); out.connect(dest);
+    for (const [f0, f1, a, dur] of [[38, 24, 0.9, 1.9], [74, 48, 0.45, 1.1], [112, 70, 0.18, 0.6]]) {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.05);
+    }
+    // The ground giving: a low rumble of noise that rolls on after the blow.
+    const len = Math.floor(ctx.sampleRate * 2.6);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { last = (last + 0.02 * (rand() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 140;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.7, t + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 2.5);
+    src.connect(lp); lp.connect(g); g.connect(out); src.start(t); src.stop(t + 2.6);
+  }
+
   // ── Per-frame update ─────────────────────────────────────────────
   /**
    * @param {object} o
@@ -537,6 +566,7 @@ export function createAudioSystem() {
    * @param {number} [o.wetland] 0–1 marshy ground around the player
    * @param {number} [o.season] 0–1 how warm the time of year is (frogs)
    * @param {number} [o.cave] 0–1 how far into a cave you are
+   * @param {number} [o.hush] 0–1 birds, insects and frogs fall silent (something vast is near)
    */
   function update(o) {
     if (!started || !ctx || ctx.state !== 'running') return;
@@ -554,6 +584,7 @@ export function createAudioSystem() {
     const outside = 1 - 0.9 * cave;
     const rainAmt = (o.rain ?? 0) * outside;
     const weatherWind = (o.wind ?? 0.33) * outside;
+    const still = 1 - clamp01(o.hush ?? 0);
 
     // Gusts: a slow random walk the wind and leaves both follow.
     gustTimer -= dt;
@@ -613,7 +644,7 @@ export function createAudioSystem() {
     }
 
     // Insects at night, quieter on high, open or cold ground.
-    const cricketLevel = outside * night * (1 - altitude * 0.8) * (1 - coastNear * 0.6) * (1 - rainAmt) * (1 - 0.5 * weatherWind) * 0.022;
+    const cricketLevel = still * outside * night * (1 - altitude * 0.8) * (1 - coastNear * 0.6) * (1 - rainAmt) * (1 - 0.5 * weatherWind) * 0.022;
     const chirpOn = (Math.sin(now * 2 * Math.PI * 1.6) > 0.15) && (Math.sin(now * 0.31) > -0.6);
     crickets.gain.setTargetAtTime(chirpOn ? cricketLevel : 0, now, 0.02);
 
@@ -621,7 +652,7 @@ export function createAudioSystem() {
     const habitat = outside * clamp01(0.35 + trees * 0.8) * (1 - coastNear * 0.5) * (1 - clamp01(altitude * 1.4 - 0.6));
     birdTimer -= dt;
     if (birdTimer <= 0) {
-      const activity = clamp01(daylight * 1.2) * habitat * (1 + dawn * 1.5) * (1 - 0.9 * rainAmt) * (1 - 0.4 * clamp01(weatherWind * 1.5 - 0.6));
+      const activity = still * clamp01(daylight * 1.2) * habitat * (1 + dawn * 1.5) * (1 - 0.9 * rainAmt) * (1 - 0.4 * clamp01(weatherWind * 1.5 - 0.6));
       if (activity > 0.05 && rand() < Math.min(0.95, activity)) playBird(0.55 + 0.45 * rand());
       birdTimer = range(0.8, 3.5) / Math.max(0.35, activity * 1.4);
     }
@@ -637,20 +668,20 @@ export function createAudioSystem() {
     const frogHabitat = Math.max(wetland, lakeNear) * season * (1 - altitude) * (1 - 0.7 * clamp01(weatherWind * 1.6 - 0.5));
     frogTimer -= dt;
     if (frogTimer <= 0) {
-      const activity = frogHabitat * (0.25 + 0.75 * evening) * (1 - 0.5 * rainAmt);
+      const activity = still * frogHabitat * (0.25 + 0.75 * evening) * (1 - 0.5 * rainAmt);
       if (activity > 0.08 && rand() < activity) playFrog(0.05 + 0.07 * rand());
       frogTimer = range(0.4, 3) / Math.max(0.3, activity * 2);
     }
     diverTimer -= dt;
     if (diverTimer <= 0) {
-      if (lakeNear > 0.25 && evening > 0.4 && weatherWind < 0.55 && rand() < 0.5) playDiver();
+      if (still > 0.5 && lakeNear > 0.25 && evening > 0.4 && weatherWind < 0.55 && rand() < 0.5) playDiver();
       diverTimer = range(45, 160);
     }
 
     if (night > 0.6) {
       owlTimer -= dt;
       if (owlTimer <= 0) {
-        if (trees > 0.25 && cave < 0.5 && rand() < 0.6) playOwl();
+        if (trees > 0.25 && cave < 0.5 && rand() < 0.6 * still) playOwl();
         owlTimer = range(25, 70);
       }
     }
@@ -662,7 +693,7 @@ export function createAudioSystem() {
   }
 
   return {
-    resume, update, setMuted, ensure, call,
+    resume, update, setMuted, ensure, call, thud,
     get state() { return ctx ? ctx.state : 'none'; }
   };
 }

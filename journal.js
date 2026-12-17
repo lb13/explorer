@@ -316,6 +316,8 @@ export function createJournal(THREE, o) {
     update, open, close, toggle, record,
     /** Whether something has been recorded under this key. */
     has: key => !!state.seen[key],
+    /** Remember something without writing it down. */
+    mark: key => { if (!state.seen[key]) { mark(key); save(); } },
     /** A banner without a journal entry. */
     banner: (small, big, sub) => showBanner(small, big, sub),
     placeName: id => (places.find(p => p.id === id) || {}).name,
