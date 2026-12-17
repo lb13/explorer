@@ -13,6 +13,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 - Weather that follows the real clock in 45-minute spells: clear, fair, cloudy, overcast, drizzle, rain and morning mist. Cloud decks thicken and drift with the wind, overcast flattens the light, rain falls in streaks and soaks the ground (puddles linger after it stops), mist fills the valleys, and wind strength sways the grass and trees
 - Gradient sky, sun disk and halo, and height-based aerial haze shared by every surface, so distant ridges fade into the horizon and valleys hold mist
 - Dense wind-blown grass around the player, coloured by the land beneath it
+- Forest stands: dense spruce forest in the pinewoods and uplands and broadleaf woods in the lowlands, with needle- and leaf-litter floors. Trees switch from detailed needle/leaf cards to simple shapes beyond ~450 m
 - Instanced woodland (oak, birch, pine, broadleaf), shrubs, ferns, rocks and biome plants, with soft canopy shading and backlit leaves
 - Water that reflects the sky and glints in the sun
 - Wildlife that lives around you: deer herds, foxes, hares and birds graze, look up as you approach and bolt if you get close (sooner if you run)
@@ -29,6 +30,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 | `index.html` | World generation (terrain, river, coast, vegetation placement), player, HUD, main loop |
 | `atmosphere.js` | Sun/moon/star positions, sky dome, shared fog and scattering, light colour script |
 | `weather.js`, `rain.js` | Clock-seeded weather state; GPU rain streaks around the camera |
+| `forests.js` | Forest stand map, conifer needle-card model, forest planting and per-tree LOD |
 | `terrain-detail.js` | ~2 m terrain around the player (wrap-around height texture), blended into the coarse 13 m terrain |
 | `grass-field.js` | GPU grass that follows the player, placed from baked terrain textures |
 | `render-utils.js` | Spatial chunking and draw-distance culling for instanced meshes; foliage shading |

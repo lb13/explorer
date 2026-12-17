@@ -85,6 +85,7 @@ import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
 import { createGrassField } from './grass-field.js';
 import { createDetailTerrain, DETAIL_HEIGHT_GLSL } from './terrain-detail.js';
 import { makeLeafTexture, makeLeafCardGeometry, makeLeafCardMaterial } from './leaf-cards.js';
+import { makeStandMap, makeNeedleTexture, makeConiferTierGeometry, addInstanceLod, plantForests, instancedFrom } from './forests.js';
 import { chunkInstancedMeshes, updateChunkVisibility, addFoliageShading } from './render-utils.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -460,6 +461,10 @@ function meshHeight(x, z) {
 const terrainNormals = terrainGeo.attributes.normal;
 const terrainColours = new Float32Array(pos.count * 3);
 const riverBankColour = new THREE.Color(0x6b6553);
+// Forest stands (forests.js): a deterministic map shared by the floor colours,
+// the grass bake and the forest planting, so they all agree.
+const standsAt = makeStandMap({ biomeAt, riverDistanceAt });
+const needleLitter = new THREE.Color(0x413a2b), leafLitter = new THREE.Color(0x4f4832);
 const lowLand = new THREE.Color(0x596b45), meadow = new THREE.Color(0x71805a), highLand = new THREE.Color(0x77796b), rockLand = new THREE.Color(0x625f55);
 for (let i = 0; i < pos.count; i++) {
   const h = pos.getY(i), slope = 1 - Math.max(0, terrainNormals.getY(i));
@@ -471,6 +476,9 @@ for (let i = 0; i < pos.count; i++) {
   else if (biome === "heath") c.lerp(new THREE.Color(0x897d59), 0.5);
   else if (biome === "coast") c.lerp(new THREE.Color(0xb2a47c), 0.82);
   else if (biome === "highlands") c.lerp(new THREE.Color(0x73745d), 0.38);
+  const stand = standsAt(pos.getX(i), pos.getZ(i));
+  if (stand.conifer > 0) c.lerp(needleLitter, stand.conifer * 0.62);
+  if (stand.broadleaf > 0) c.lerp(leafLitter, stand.broadleaf * 0.5);
   c.lerp(rockLand, THREE.MathUtils.smoothstep(slope, 0.28, 0.82) * 0.62);
   const riverD = riverDistanceAt(pos.getX(i), pos.getZ(i));
   if (riverD < 26) c.lerp(riverBankColour, (1 - THREE.MathUtils.smoothstep(riverD, 12, 26)) * 0.75);
@@ -500,6 +508,8 @@ for (let i = 0; i < pos.count; i++) {
   if (gh < -1.5) d = 0;
   d *= THREE.MathUtils.smoothstep(Math.abs(gx - riverX(gz)), 16, 25);
   d *= 1 - 0.55 * THREE.MathUtils.smoothstep(forestDensity(gx, gz), 0.55, 0.9);
+  const gStand = standsAt(gx, gz);
+  d *= 1 - 0.8 * Math.max(gStand.conifer, gStand.broadleaf);
   for (let k = 0; k < 3; k++) groundData[i * 4 + k] = Math.round(Math.sqrt(Math.min(1, terrainColours[i * 3 + k])) * 255);
   groundData[i * 4 + 3] = Math.round(THREE.MathUtils.clamp(d, 0, 1) * 255);
 }
@@ -1089,6 +1099,90 @@ scene.traverse(o => {
 });
 for (const site of [...landmarkSites, ...caveSites]) site.group.position.y += groundOffset(site.x, site.z);
 
+// ── Forest stands ─────────────────────────────────────────────────
+// Planted after the seeded world (own random generator), so nothing above
+// moves. Each tree has a near version (needle/leaf cards) and a far version
+// (plain cones/blobs); the shader shows exactly one, switching at TREE_LOD.
+const TREE_LOD = isMobile ? 300 : 450;
+const slopeAt = (sx, sz) => Math.max(Math.abs(heightAt(sx + 3, sz) - heightAt(sx - 3, sz)), Math.abs(heightAt(sx, sz + 3) - heightAt(sx, sz - 3))) / 6;
+const nearObstacle = (ox, oz, r) => {
+  const gx = Math.floor(ox / CELL), gz = Math.floor(oz / CELL);
+  for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
+    const list = collisionGrid.get((gx + ix) + ',' + (gz + iz));
+    if (list) for (const ob of list) if ((ob.x - ox) ** 2 + (ob.z - oz) ** 2 < (ob.r + r) ** 2) return true;
+  }
+  return false;
+};
+const forest = plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle, addCollider, isMobile });
+console.info('Forests planted', { conifers: forest.conifers.trunks.length, broadleaf: forest.broadleaf.trunks.length });
+const coniferTierGeos = [0, 1, 2].map(t => makeConiferTierGeometry(THREE, { seed: 5 + t * 7, whorls: 3 - (t === 2 ? 1 : 0), branches: 11 - t }));
+const needleTexture = makeNeedleTexture(THREE, { seed: 3 });
+const pineFarMats = pineMats.map(m => mat(m.color.getHex(), 0.9));
+const leafFarMats = leafMats.map(m => mat(m.color.getHex(), 0.88));
+const farCrownGeo = new THREE.IcosahedronGeometry(1, 0);
+const pineTrunkGeo = new THREE.CylinderGeometry(0.08, 0.2, 1, 5, 1, true);
+// The original pines: same matrices, needle-card tiers near, cones far.
+const lodPairs = [];
+pineMeshes.forEach((m, t) => {
+  m.geometry = coniferTierGeos[t];
+  const far = new THREE.InstancedMesh(pineGeo, pineFarMats[t], m.count);
+  far.instanceMatrix.array.set(m.instanceMatrix.array.subarray(0, m.count * 16));
+  far.instanceMatrix.needsUpdate = true;
+  scene.add(far);
+  lodPairs.push([m, far]);
+});
+// Trunks for the original pines, derived from their lowest tier.
+{
+  const t0 = pineMeshes[0], a = t0.instanceMatrix.array, list = [];
+  const mm = new THREE.Matrix4(), pp = new THREE.Vector3(), qq = new THREE.Quaternion(), ss = new THREE.Vector3();
+  for (let i = 0; i < t0.count; i++) {
+    mm.fromArray(a, i * 16); mm.decompose(pp, qq, ss);
+    if (ss.y === 0) continue;
+    const h = ss.y / 0.45, base = pp.y - h * 0.3;
+    dummy.position.set(pp.x, base + h * 0.3, pp.z); dummy.scale.set(0.9 + h * 0.02, h * 0.6, 0.9 + h * 0.02); dummy.rotation.set(0, 0, 0);
+    dummy.updateMatrix(); list.push(dummy.matrix.clone());
+  }
+  forest.conifers.trunks.push(...list);
+}
+// The new stands.
+forest.conifers.tiers.forEach((list, t) => {
+  const near = instancedFrom(THREE, coniferTierGeos[t], pineMats[t], list);
+  const far = instancedFrom(THREE, pineGeo, pineFarMats[t], list);
+  scene.add(near, far);
+  lodPairs.push([near, far]);
+});
+const coniferTrunks = instancedFrom(THREE, pineTrunkGeo, barkMats[3], forest.conifers.trunks);
+const broadTrunks = instancedFrom(THREE, trunkGeo, barkMats[1], forest.broadleaf.trunks);
+scene.add(coniferTrunks, broadTrunks);
+// Broadleaf crowns spread over the six leaf colours.
+{
+  const buckets = leafMats.map(() => []);
+  forest.broadleaf.crowns.forEach((m, i) => buckets[(i * 7 + (i >> 3)) % leafMats.length].push(m));
+  buckets.forEach((list, k) => {
+    const near = instancedFrom(THREE, crownGeo, leafMats[k], list);
+    const far = instancedFrom(THREE, farCrownGeo, leafFarMats[k], list);
+    scene.add(near, far);
+    lodPairs.push([near, far]);
+  });
+}
+// The original broadleaf crowns get far blobs too.
+crownMeshes.forEach((m, k) => {
+  const far = new THREE.InstancedMesh(farCrownGeo, leafFarMats[k], m.count);
+  far.instanceMatrix.array.set(m.instanceMatrix.array.subarray(0, m.count * 16));
+  far.instanceMatrix.needsUpdate = true;
+  scene.add(far);
+  lodPairs.push([m, far]);
+});
+for (const [near, far] of lodPairs) {
+  near.castShadow = !isMobile; near.receiveShadow = false;
+  far.castShadow = false;
+  near.userData.drawDistance = TREE_LOD + 40; near.userData.cellSize = 400;
+  far.userData.drawDistance = (isMobile ? 2000 : 3000) * (far.geometry === farCrownGeo ? 0.92 : 1); far.userData.cellSize = 1200;
+}
+coniferTrunks.castShadow = broadTrunks.castShadow = !isMobile;
+coniferTrunks.userData.drawDistance = 700; coniferTrunks.userData.cellSize = 400;
+broadTrunks.userData.drawDistance = 900; broadTrunks.userData.cellSize = 600;
+
 // ── Render preparation: shading, spatial chunks, atmosphere ───────
 const sunDirUniform = atmosphere.uniforms.uSunDir;
 // Leaf-card canopies replace the smooth blob crowns (same triangle budget).
@@ -1104,6 +1198,11 @@ scene.traverse(o => {
 });
 [...leafMats, oakLeafMat, oakLeafLightMat].forEach(m => makeLeafCardMaterial(m, broadleafTexture, { antialias: !isMobile }));
 makeLeafCardMaterial(birchLeafMat, birchTexture, { antialias: !isMobile });
+pineMats.forEach(m => makeLeafCardMaterial(m, needleTexture, { antialias: !isMobile }));
+[...leafMats, ...pineMats].forEach(m => addInstanceLod(m, 0, TREE_LOD));
+[...leafFarMats, ...pineFarMats].forEach(m => addInstanceLod(m, TREE_LOD, 1e6));
+leafFarMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.5, translucency: 0.2 }));
+pineFarMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -0.5, aoHigh: 0.45, aoStrength: 0.45, translucency: 0.1 }));
 leafMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.6, translucency: 0.4 }));
 pineMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -0.5, aoHigh: 0.45, aoStrength: 0.5, translucency: 0.15 }));
 treeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.6, translucency: 0.4 }));
