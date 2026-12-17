@@ -17,6 +17,7 @@ uniform vec3 uMoonGlow;
 uniform float uFogDensity;
 uniform float uFogFalloff;
 uniform float uFogBase;
+uniform float uWetness;
 
 // Colour of the air looking along dir: horizon haze plus forward scattering
 // around the sun (broad warm lobe + tight halo) and a faint moon halo.
@@ -44,7 +45,9 @@ float atmoFogAmount(vec3 rayOffset) {
 function patchFogChunks(THREE) {
   const C = THREE.ShaderChunk;
   if (C.fog_fragment.includes('atmoScatter')) return;
-  C.fog_pars_vertex = `#ifdef USE_FOG\n  varying vec3 vFogRay;\n#endif`;
+  // uWind (0 calm … 1 gale) is declared for every vertex shader so wind code
+  // in grass, trees and plants can scale its sway with the weather.
+  C.fog_pars_vertex = `uniform float uWind;\n#ifdef USE_FOG\n  varying vec3 vFogRay;\n#endif`;
   // World-space offset from camera: transpose(mat3(viewMatrix)) * viewPos.
   C.fog_vertex = `#ifdef USE_FOG\n  vFogRay = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;\n#endif`;
   C.fog_pars_fragment = `#ifdef USE_FOG\n  varying vec3 vFogRay;\n${ATMOSPHERE_GLSL}\n#endif`;
@@ -108,7 +111,15 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     uFogBase: { value: 0 },
     uSunDisk: { value: new THREE.Color() },
     uMoonLight: { value: 0 },
-    uStarVis: { value: 0 }
+    uStarVis: { value: 0 },
+    // Weather
+    uWind: { value: 0.33 },
+    uWetness: { value: 0 },
+    uCloudCover: { value: 0.3 },
+    uCloudOffset: { value: new THREE.Vector2() },
+    uCloudLit: { value: new THREE.Color() },
+    uCloudShade: { value: new THREE.Color() },
+    uSkyHaze: { value: 0 }
   };
 
   // ── Colour script, keyed on sin(solar elevation) ──
@@ -140,6 +151,7 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
 
   // ── Sky dome ──
   const skyMat = new THREE.ShaderMaterial({
+    defines: { CLOUD_OCTAVES: isMobile ? 4 : 5 },
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
     uniforms,
     vertexShader: /* glsl */`
@@ -152,8 +164,47 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
       ${ATMOSPHERE_GLSL}
       uniform vec3 uSunDisk;
       uniform float uMoonLight;
+      uniform float uCloudCover;
+      uniform vec2 uCloudOffset;
+      uniform vec3 uCloudLit;
+      uniform vec3 uCloudShade;
+      uniform float uSkyHaze;
       varying vec3 vDir;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+      float cHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float cNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), u.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
+      float cFbmN(vec2 p, const int octaves) {
+        float a = 0.5, s = 0.0;
+        for (int i = 0; i < 5; i++) { if (i >= octaves) break; s += a * cNoise(p); p = p * 2.07 + vec2(17.1, 9.3); a *= 0.5; }
+        return s;
+      }
+      float cFbm(vec2 p) { return cFbmN(p, CLOUD_OCTAVES); }
+      // A cloud deck projected onto a plane overhead. Returns colour in rgb and
+      // coverage in a. Cover 0 is a clear sky, 1 a closed grey deck.
+      vec4 cloudLayer(vec3 dir, float h) {
+        if (h <= 0.0 || uCloudCover < 0.01) return vec4(0.0);
+        vec2 cp = dir.xz / (h + 0.08) * 1.1 + uCloudOffset;
+        float n = cFbm(cp);
+        float thr = mix(0.74, 0.2, uCloudCover);
+        float dens = smoothstep(thr, thr + 0.16, n);
+        dens = max(dens, smoothstep(0.82, 1.0, uCloudCover) * 0.96);
+        // Light from the sun side: sample toward the sun and compare thickness.
+        float n2 = cFbmN(cp + normalize(uSunDir.xz + 1e-4) * 0.09, 3);
+        float lit = clamp(0.55 + (n - n2) * 5.0, 0.0, 1.0) * (1.0 - uCloudCover * 0.55);
+        float thick = smoothstep(thr, thr + 0.45, n) * 0.6 + uCloudCover * 0.4;
+        vec3 col = mix(uCloudLit, uCloudShade, clamp(thick - lit * 0.5, 0.0, 1.0));
+        float mu = max(dot(dir, uSunDir), 0.0);
+        col += uCloudLit * pow(mu, 10.0) * 0.6 * (1.0 - thick);              // silver lining
+        // Distant cloud melts into the horizon haze.
+        float far = smoothstep(0.32, 0.0, h);
+        col = mix(col, atmoScatter(dir), far * 0.75);
+        dens *= smoothstep(0.0, 0.07, h);
+        return vec4(col, dens);
+      }
       void main() {
         vec3 dir = normalize(vDir);
         float h = dir.y;
@@ -183,6 +234,10 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
           vec3 moonCol = vec3(0.92, 0.94, 1.0) * (lit * maria * 1.6 + 0.035) * uMoonLight;
           col = mix(col, moonCol + col * 0.25, edge * horizonMask);
         }
+        vec4 cl = cloudLayer(dir, h);
+        col = mix(col, cl.rgb, cl.a);
+        // Mist and rain veil the sky itself, most strongly near the horizon.
+        col = mix(col, atmoScatter(dir), uSkyHaze * exp(-max(h, 0.0) * 2.5));
         // Break up 8-bit banding in the smooth gradient.
         col += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
         gl_FragColor = vec4(col, 1.0);
@@ -249,7 +304,15 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
   const NEW_MOON_EPOCH = Date.UTC(2000, 0, 6, 18, 14);
   const SYNODIC = 29.530588853;
 
-  function update(date, cameraPosition) {
+  const _grey = new THREE.Color(), _tmp = new THREE.Color();
+  let lastCloudTime = null;
+  const greyOut = (c, amount, brightness) => {
+    const l = c.r * 0.3 + c.g * 0.55 + c.b * 0.15;
+    _grey.setRGB(l * brightness, l * brightness * 1.02, l * brightness * 1.07);
+    return c.lerp(_grey, amount);
+  };
+
+  function update(date, cameraPosition, weather) {
     const startOfYear = new Date(date.getFullYear(), 0, 0);
     const dayOfYear = (date - startOfYear) / 86400000;
     const decl = 23.44 * DEG * Math.sin(2 * Math.PI * (284 + dayOfYear) / 365);
@@ -299,9 +362,55 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     ambGroundTrack(state.ambientGround, e);
     state.ambientIntensity = ambIntensity(e);
     uniforms.uFogDensity.value = fogTrack(e);
+    uniforms.uFogFalloff.value = 0.022;
     state.exposure = exposureTrack(e);
 
-    starMat.opacity = smooth(0.25, 0.9, state.night) * 0.95;
+    // ── Weather: cloud blocks the sun, greys the sky and thickens the air ──
+    const w = weather || { cover: 0.3, rain: 0, mist: 0, wind: 0.33, wetness: 0 };
+    const cover = w.cover;
+    const heavy = smooth(0.45, 1.0, cover);
+    uniforms.uCloudCover.value = cover;
+    uniforms.uWind.value = w.wind;
+    uniforms.uWetness.value = w.wetness;
+    // Clouds drift downwind (from the west) faster in strong wind.
+    const tSec = date.getTime() / 1000;
+    const dtc = lastCloudTime === null ? 0 : Math.min(1, Math.max(0, tSec - lastCloudTime));
+    lastCloudTime = tSec;
+    uniforms.uCloudOffset.value.x -= dtc * (0.0015 + 0.006 * w.wind);
+    uniforms.uCloudOffset.value.y += dtc * (0.0006 + 0.002 * w.wind);
+    if (uniforms.uCloudOffset.value.x === 0 && uniforms.uCloudOffset.value.y === 0) uniforms.uCloudOffset.value.set(tSec % 1000 * 0.002, 3.7);
+
+    greyOut(uniforms.uZenith.value, heavy * 0.85, 0.95 - 0.35 * w.rain);
+    greyOut(uniforms.uHorizon.value, heavy * 0.8, 0.88 - 0.3 * w.rain);
+    greyOut(uniforms.uHorizon.value, w.mist * 0.45, 1.08);
+    uniforms.uGlow.value.multiplyScalar(1 - heavy * 0.85);
+    uniforms.uSunDisk.value.multiplyScalar(1 - heavy * 0.92);
+    uniforms.uMoonGlow.value.multiplyScalar(1 - heavy * 0.9);
+    uniforms.uMoonLight.value *= 1 - heavy * 0.85;
+
+    // Cloud colours: sunlit tops pick up the sun's colour; shaded bases are
+    // the sky's grey. Both darken at night and under rain.
+    const light = 0.12 + 0.88 * state.daylight;
+    uniforms.uCloudLit.value.copy(uniforms.uHorizon.value).lerp(state.sunColour, 0.45 * (1 - state.night))
+      .multiplyScalar((1.12 - 0.5 * heavy - 0.25 * w.rain) * light + 0.04);
+    uniforms.uCloudShade.value.copy(uniforms.uHorizon.value).multiplyScalar((0.62 - 0.2 * heavy - 0.22 * w.rain) * light + 0.02);
+    greyOut(uniforms.uCloudShade.value, 0.6, 1.0);
+
+    const sunBlock = 1 - 0.82 * heavy;
+    state.sunIntensity *= sunBlock;
+    state.keyIntensity *= sunBlock;
+    // Overcast light is flat: more of it comes from the whole sky.
+    state.ambientIntensity *= 1 + 0.45 * heavy;
+    greyOut(state.ambientSky, heavy * 0.6, 1.0);
+    state.exposure *= 1 + 0.08 * heavy;
+    // Visibility: a few km in rain, a few hundred metres in mist.
+    uniforms.uFogDensity.value = uniforms.uFogDensity.value * (1 + 0.6 * cover) + 0.0011 * w.rain + 0.0065 * w.mist * w.mist;
+    // Mist hugs the ground: denser low down, thinning faster with height.
+    uniforms.uFogFalloff.value = 0.022 + 0.03 * w.mist;
+    uniforms.uSkyHaze.value = Math.min(0.92, 0.85 * w.mist + 0.45 * w.rain);
+    state.cloudCover = cover;
+
+    starMat.opacity = smooth(0.25, 0.9, state.night) * 0.95 * (1 - smooth(0.2, 0.75, cover));
     stars.visible = starMat.opacity > 0.002;
     // Local sidereal time: sun hour angle plus the sun's right ascension.
     const lst = H + (dayOfYear - 80) / 365.25 * Math.PI * 2;
@@ -332,6 +441,12 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     material.onBeforeCompile = function (shader, renderer) {
       previous.call(this, shader, renderer);
       Object.assign(shader.uniforms, uniforms);
+      // Rain darkens and slicks every surface a little.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+#ifdef USE_FOG
+  diffuseColor.rgb *= 1.0 - 0.3 * uWetness;
+  roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.6, uWetness);
+#endif`);
     };
     material.customProgramCacheKey = () => previousKey + '|atmo';
   }

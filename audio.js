@@ -72,7 +72,8 @@ export function createAudioSystem() {
 
   // Continuous layers
   let windLow, windLowFilter, windHigh, windHighFilter, rustle, rustleFilter;
-  let river, riverFilter, babble, sea, seaFilter, surfHiss, crickets;
+  let river, riverFilter, babble, sea, seaFilter, surfHiss, crickets, rainHiss, rainBody;
+  let dripTimer = 0;
 
   // Modulation state
   let gust = 0.4, gustTarget = 0.4, gustTimer = 0;
@@ -128,6 +129,9 @@ export function createAudioSystem() {
       ({ gain: babble } = loop(white, [{ type: 'bandpass', frequency: 2600, Q: 1.4 }], ambience));
       ({ gain: sea, filters: [seaFilter] } = loop(brown, [{ type: 'lowpass', frequency: 500, Q: 0.5 }], ambience));
       ({ gain: surfHiss } = loop(white, [{ type: 'highpass', frequency: 3000, Q: 0.4 }], ambience));
+      // Rain: a bright hiss of distant drops plus a softer, fuller body.
+      ({ gain: rainHiss } = loop(white, [{ type: 'highpass', frequency: 1800, Q: 0.4 }, { type: 'lowpass', frequency: 9000, Q: 0.4 }], ambience));
+      ({ gain: rainBody } = loop(pink, [{ type: 'bandpass', frequency: 800, Q: 0.5 }], ambience));
 
       // Crickets: a 4.4 kHz tone chopped by a fast square LFO, gated slowly
       // from update() into chirp trains.
@@ -260,6 +264,13 @@ export function createAudioSystem() {
     song(dest, ctx.currentTime + 0.02, k);
   }
 
+  // A single heavy drop on a leaf or puddle near the listener.
+  function playDrip(level) {
+    const dest = voice(range(-0.8, 0.8), 1);
+    const t = ctx.currentTime + 0.01, f = range(900, 2600);
+    note(dest, t, f, f * range(1.3, 1.9), range(0.02, 0.05), level);
+  }
+
   function playOwl() {
     const dest = voice(range(-0.8, 0.8), 0.35);
     const t = ctx.currentTime + 0.05, f = range(340, 400);
@@ -342,6 +353,8 @@ export function createAudioSystem() {
    * @param {string} o.surface 'grass'|'rock'|'water'|'sand'
    * @param {number} [o.groundSpeed] metres per second over the ground
    * @param {number} [o.landed] impact speed this frame, 0 if none
+   * @param {number} [o.rain] 0–1 rain intensity
+   * @param {number} [o.wind] 0–1 weather wind (0.33 is a normal breeze)
    */
   function update(o) {
     if (!started || !ctx || ctx.state !== 'running') return;
@@ -354,6 +367,8 @@ export function createAudioSystem() {
     const coastNear = o.coast ?? 0;
     const trees = o.trees ?? 0.3;
     const dawn = o.dawn ?? 0;
+    const rainAmt = o.rain ?? 0;
+    const weatherWind = o.wind ?? 0.33;
     const surface = o.surface || 'grass';
 
     // Gusts: a slow random walk the wind and leaves both follow.
@@ -364,12 +379,19 @@ export function createAudioSystem() {
     }
     gust += (gustTarget - gust) * Math.min(1, dt * 0.6);
 
-    const exposure = 0.55 + altitude * 0.9;
+    const exposure = (0.55 + altitude * 0.9) * (0.35 + 2.0 * weatherWind);
     windLow.gain.setTargetAtTime((0.11 + 0.2 * gust) * exposure * (1 - trees * 0.35), now, 0.4);
     windLowFilter.frequency.setTargetAtTime(260 + gust * 380 + altitude * 200, now, 0.6);
     windHigh.gain.setTargetAtTime(0.05 * clamp01(altitude * 1.6 - 0.35) * (0.3 + gust), now, 0.5);
     windHighFilter.frequency.setTargetAtTime(700 + gust * 700 + altitude * 300, now, 0.8);
-    rustle.gain.setTargetAtTime(0.07 * trees * (0.25 + gust * gust * 1.4), now, 0.3);
+    rustle.gain.setTargetAtTime(0.07 * trees * (0.25 + gust * gust * 1.4) * (0.4 + 1.8 * weatherWind), now, 0.3);
+    rainHiss.gain.setTargetAtTime(0.11 * rainAmt * (0.7 + 0.3 * gust), now, 0.6);
+    rainBody.gain.setTargetAtTime(0.2 * rainAmt * (0.6 + 0.6 * trees), now, 0.6);
+    dripTimer -= dt;
+    if (rainAmt > 0.05 && dripTimer <= 0) {
+      playDrip((0.05 + 0.08 * rand()) * (0.5 + trees));
+      dripTimer = range(0.05, 0.5) / (rainAmt * (0.5 + trees));
+    }
     rustleFilter.frequency.setTargetAtTime(1800 + gust * 1200, now, 0.5);
 
     river.gain.setTargetAtTime(0.42 * riverNear * riverNear, now, 0.5);
@@ -385,7 +407,7 @@ export function createAudioSystem() {
     surfHiss.gain.setTargetAtTime(coastNear * 0.06 * Math.max(0, swell - 0.4), now, 0.2);
 
     // Insects at night, quieter on high, open or cold ground.
-    const cricketLevel = night * (1 - altitude * 0.8) * (1 - coastNear * 0.6) * 0.022;
+    const cricketLevel = night * (1 - altitude * 0.8) * (1 - coastNear * 0.6) * (1 - rainAmt) * (1 - 0.5 * weatherWind) * 0.022;
     const chirpOn = (Math.sin(now * 2 * Math.PI * 1.6) > 0.15) && (Math.sin(now * 0.31) > -0.6);
     crickets.gain.setTargetAtTime(chirpOn ? cricketLevel : 0, now, 0.02);
 
@@ -393,7 +415,7 @@ export function createAudioSystem() {
     const habitat = clamp01(0.35 + trees * 0.8) * (1 - coastNear * 0.5) * (1 - clamp01(altitude * 1.4 - 0.6));
     birdTimer -= dt;
     if (birdTimer <= 0) {
-      const activity = clamp01(daylight * 1.2) * habitat * (1 + dawn * 1.5);
+      const activity = clamp01(daylight * 1.2) * habitat * (1 + dawn * 1.5) * (1 - 0.9 * rainAmt) * (1 - 0.4 * clamp01(weatherWind * 1.5 - 0.6));
       if (activity > 0.05 && rand() < Math.min(0.95, activity)) playBird(0.55 + 0.45 * rand());
       birdTimer = range(0.8, 3.5) / Math.max(0.35, activity * 1.4);
     }
