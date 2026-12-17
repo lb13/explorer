@@ -223,13 +223,15 @@ export function createAnomalies(THREE, o) {
     const s = saved && saved.emloids && saved.emloids[i];
     const e = {
       x: 0, z: 0, yaw: 0, state: 'wander', tx: 0, tz: 0, until: 0, phase: random() * 10,
-      ...(s ? { x: s.x, z: s.z, yaw: s.yaw, state: s.state === 'flee' ? 'wander' : s.state, tx: s.tx, tz: s.tz } : {}),
+      ...(s ? { x: s.x, z: s.z, yaw: s.yaw, state: s.state === 'flee' || s.state === 'vigil' ? 'wander' : s.state, tx: s.tx, tz: s.tz } : {}),
       model: makeEmloid(), seenFor: 0, unseenFor: 0, poseClock: 0, startle: 0
     };
     if (!s) { [e.x, e.z] = randomLand(0, 0, 0, WORLD); [e.tx, e.tz] = randomLand(e.x, e.z, 300, 1500); }
     emloids.push(e);
   }
 
+  // The gathering at The Watchers (set by ruins.js on dark nights).
+  const vigil = { site: null, count: 3, brokenUntil: 0 };
   function chooseWanderTarget(e, player) {
     const list = pois();
     const r = random();
@@ -254,6 +256,17 @@ export function createAnomalies(THREE, o) {
 
   function updateEmloids(dt, env) {
     const now = performance.now(), player = env.player, camera = env.camera;
+    // On a dark night a few of them gather at The Watchers, if you are not
+    // already close enough to see them come. Once scattered, not again that night.
+    if (vigil.site && now > vigil.brokenUntil) {
+      const v = vigil.site, pd = Math.hypot(player.x - v.x, player.z - v.z);
+      if (pd > 140) emloids.slice(0, vigil.count).forEach((e, k) => {
+        if (e.state === 'vigil' || e.state === 'flee' || e.state === 'startled' || e.seenFor > 0) return;
+        const a = v.a0 + k / vigil.count * Math.PI * 2;
+        e.x = v.x + Math.cos(a) * v.r; e.z = v.z + Math.sin(a) * v.r;
+        e.yaw = Math.atan2(v.x - e.x, v.z - e.z); e.state = 'vigil';
+      });
+    } else if (!vigil.site) for (const e of emloids) if (e.state === 'vigil') chooseWanderTarget(e, player);
     for (const e of emloids) {
       const dx = e.x - player.x, dz = e.z - player.z;
       const dist = Math.hypot(dx, dz);
@@ -304,6 +317,13 @@ export function createAnomalies(THREE, o) {
           if (e.unseenFor > 2.5 && random() < dt * 0.15) relocate(e, player, 400, 900);
           break;
         }
+        case 'vigil': {
+          // Standing in the ring at The Watchers, facing the middle. Still.
+          const v = vigil.site;
+          if (!v) { chooseWanderTarget(e, player); break; }
+          e.yaw += wrapAngle(Math.atan2(v.x - e.x, v.z - e.z) - e.yaw) * Math.min(1, dt * 0.5);
+          break;
+        }
         case 'startled':
           // A beat of stillness, the head snapping round, then it runs.
           e.yaw += wrapAngle(Math.atan2(dx, dz) - e.yaw) * Math.min(1, dt * 6);
@@ -322,13 +342,16 @@ export function createAnomalies(THREE, o) {
       }
       if (e.state !== 'flee' && e.state !== 'startled') {
         const close = dist < 55 || (dist < 95 && approaching) || (inTorch && dist < 45);
-        if (close) { e.state = 'startled'; e.until = now + range(250, 700); }
+        if (close) {
+          if (e.state === 'vigil') vigil.brokenUntil = now + 6 * 3600e3;
+          e.state = 'startled'; e.until = now + range(250, 700);
+        }
       }
       e.x = Math.max(-WORLD, Math.min(WORLD, e.x)); e.z = Math.max(-WORLD, Math.min(WORLD, e.z));
 
       // ── Seen or not ───────────────────────────────────────────
       const daylit = env.daylight > 0.22;
-      const show = dist < 1400 && (daylit || inTorch);
+      const show = dist < 1400 && (daylit || inTorch || (e.state === 'vigil' && dist < 700));
       const m = e.model;
       m.root.visible = show;
       if (!show) continue;
@@ -485,6 +508,9 @@ export function createAnomalies(THREE, o) {
       if (saveTimer <= 0) { saveTimer = 2; save(); }
     },
     save,
+    /** A gathering place for tonight ({x, z, r, a0}), or null. */
+    setVigil(site) { vigil.site = site; },
+    get vigilActive() { return !!vigil.site && performance.now() > vigil.brokenUntil && emloids.some(e => e.state === 'vigil'); },
     // Debug helpers (?debug): bring one into view to check it.
     summonUfo(player, low = false) {
       const u = ufos[0];
