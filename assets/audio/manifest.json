@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "description": "Approved runtime audio assets only. Keep licence evidence and original source files in the asset owner's private archive; never commit Sonniss source recordings to this public repository.",
+  "assets": [],
+  "candidateResearch": [
+    {
+      "id": "candidate_fire_crackle_344_haunting_ambiences_05",
+      "status": "audition-required",
+      "source": "Sonniss GDC 2026 bundle track list",
+      "creator": "344 Audio",
+      "library": "Haunting Ambiences Vol. 5",
+      "originalFilename": "FIRECrkl_Fire Crackling, Popping, Witch's Cauldron_344 Audio_Haunting Ambiences Vol 5.wav",
+      "sourceUrl": "https://sonniss.com/sound-effects/haunting-ambiences-vol-5/",
+      "intendedUse": "Campfire crackle candidate",
+      "caution": "Filename suggests a possibly designed/witchy treatment. Human audition required; not approved as natural fire audio.",
+      "license": "Sonniss GDC Bundle EULA",
+      "licenseVersion": "2.0 (effective 2026-08-27)",
+      "licenseUrl": "https://sonniss.com/gdc-bundle-license/",
+      "aiToolAccess": "prohibited",
+      "approvedForGame": false
+    },
+    {
+      "id": "candidate_forest_ambience_344_east_coast_america",
+      "status": "audition-required",
+      "source": "Sonniss GDC 2026 bundle track list",
+      "creator": "344 Audio",
+      "library": "East Coast America Vol. 1",
+      "originalFilename": "AMBSubn_Ambience, Forest Crickets, Birds, Connecticut 02_344 Audio_East Coast America.wav",
+      "sourceUrl": "https://sonniss.com/sound-effects/east-coast-america-vol-1/",
+      "intendedUse": "Woodland ambience candidate",
+      "caution": "Check regional character, loop seam, bird content and overlap with existing procedural birdsong. Human audition required.",
+      "license": "Sonniss GDC Bundle EULA",
+      "licenseVersion": "2.0 (effective 2026-08-27)",
+      "licenseUrl": "https://sonniss.com/gdc-bundle-license/",
+      "aiToolAccess": "prohibited",
+      "approvedForGame": false
+    }
+  ]
+}
