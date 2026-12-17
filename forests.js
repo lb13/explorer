@@ -203,8 +203,9 @@ export function plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle,
   const broadleaf = { trunks: [], crowns: [] };
   const dummy = new THREE.Object3D();
   const push = (list) => { dummy.updateMatrix(); list.push(dummy.matrix.clone()); };
-  const spacingC = isMobile ? 18 : 12.5;
-  const spacingB = isMobile ? 21 : 15;
+  // Same forest on every device: placement must not depend on it.
+  const spacingC = 12.5;
+  const spacingB = 15;
   const BLOCK = 64;
   for (let bx = -5632; bx < 5632; bx += BLOCK) {
     for (let bz = -5632; bz < 5632; bz += BLOCK) {
@@ -238,7 +239,7 @@ export function plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle,
               dummy.scale.set(0.9 + h * 0.02, h * 0.6, 0.9 + h * 0.02);
               dummy.rotation.set(0, 0, 0);
               push(conifers.trunks);
-              addCollider(x, z, 0.55);
+              addCollider(x, z, 0.55, 'tree');
             } else {
               const s = 0.75 + random() * 0.8;
               const th = 9 + random() * 8;
@@ -255,7 +256,7 @@ export function plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle,
                 dummy.rotation.set(random() * 0.5, random() * 6.28, random() * 0.5);
                 push(broadleaf.crowns);
               }
-              addCollider(x, z, 0.7 + s * 0.3);
+              addCollider(x, z, 0.7 + s * 0.3, 'tree');
             }
           }
         }

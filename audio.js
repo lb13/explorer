@@ -74,6 +74,7 @@ export function createAudioSystem() {
   // Continuous layers
   let windLow, windLowFilter, windHigh, windHighFilter, rustle, rustleFilter;
   let river, riverFilter, babble, sea, seaFilter, surfHiss, crickets, rainHiss, rainBody;
+  let fireRoar, fireRoarFilter, fireHiss, fireFlutter = 0.5;
   let dripTimer = 0;
 
   // Modulation state
@@ -128,6 +129,10 @@ export function createAudioSystem() {
       ({ gain: babble } = loop(white, [{ type: 'bandpass', frequency: 2600, Q: 1.4 }], ambience));
       ({ gain: sea, filters: [seaFilter] } = loop(brown, [{ type: 'lowpass', frequency: 500, Q: 0.5 }], ambience));
       ({ gain: surfHiss } = loop(white, [{ type: 'highpass', frequency: 3000, Q: 0.4 }], ambience));
+      // Campfire: a soft, breathy roar and a faint hiss. No crackle transients on
+      // purpose: sharp clicks read as clapping, as the footsteps did.
+      ({ gain: fireRoar, filters: [fireRoarFilter] } = loop(brown, [{ type: 'lowpass', frequency: 380, Q: 0.5 }], ambience));
+      ({ gain: fireHiss } = loop(pink, [{ type: 'bandpass', frequency: 1700, Q: 0.6 }, { type: 'lowpass', frequency: 3200, Q: 0.4 }], ambience));
       // Rain: a bright hiss of distant drops plus a softer, fuller body.
       ({ gain: rainHiss } = loop(white, [{ type: 'highpass', frequency: 1800, Q: 0.4 }, { type: 'lowpass', frequency: 9000, Q: 0.4 }], ambience));
       ({ gain: rainBody } = loop(pink, [{ type: 'bandpass', frequency: 800, Q: 0.5 }], ambience));
@@ -259,24 +264,59 @@ export function createAudioSystem() {
     const distance = rand();                       // 0 near … 1 far
     const k = level * (1 - distance * 0.75);
     const dest = voice(range(-0.9, 0.9), 1 - distance * 0.7);
-    const song = rand() < 0.12 ? birdSongs[3] : birdSongs[[0, 1, 2, 4][Math.floor(rand() * 4)]];
+    // (The pure-tone wood-pigeon coo, birdSongs[3], is not used: it read as a
+    // synthetic 'bloop' rather than a bird.)
+    const song = birdSongs[[0, 1, 2, 4][Math.floor(rand() * 4)]];
     song(dest, ctx.currentTime + 0.02, k);
   }
 
   // A single heavy drop on a leaf or puddle near the listener.
+  // A single drop on a leaf: a tiny burst of filtered noise (no pitch, so it
+  // never sounds like a chime).
   function playDrip(level) {
     const dest = voice(range(-0.8, 0.8), 1);
-    const t = ctx.currentTime + 0.01, f = range(900, 2600);
-    note(dest, t, f, f * range(1.3, 1.9), range(0.02, 0.05), level);
+    const len = Math.floor(ctx.sampleRate * 0.025);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (rand() * 2 - 1) * Math.min(1, i / 40) * Math.pow(1 - i / len, 3);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass'; f.frequency.value = range(2500, 5000); f.Q.value = 0.8;
+    const g = ctx.createGain(); g.gain.value = level * 0.6;
+    src.connect(f); f.connect(g); g.connect(dest);
+    src.start(ctx.currentTime + 0.01);
   }
 
+  // Tawny-owl-like hoots: breath (band-passed noise) shaped into soft hoots,
+  // not a pure tone.
   function playOwl() {
     const dest = voice(range(-0.8, 0.8), 0.35);
-    const t = ctx.currentTime + 0.05, f = range(340, 400);
-    note(dest, t, f, f * 0.96, 0.32, 0.22, 'triangle');
-    note(dest, t + 0.75, f * 1.02, f * 0.92, 0.55, 0.2, 'triangle');
-    if (rand() < 0.6) note(dest, t + 1.45, f, f * 0.9, 0.42, 0.16, 'triangle');
+    const t0 = ctx.currentTime + 0.05, f = range(330, 390);
+    const hoot = (t, dur, level) => {
+      const len = Math.floor(ctx.sampleRate * (dur + 0.05));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = rand() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 9;
+      bp.frequency.setValueAtTime(f * 0.94, t);
+      bp.frequency.linearRampToValueAtTime(f, t + dur * 0.3);
+      bp.frequency.linearRampToValueAtTime(f * 0.9, t + dur);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level, t + dur * 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(bp); bp.connect(g); g.connect(dest);
+      src.start(t); src.stop(t + dur + 0.05);
+    };
+    hoot(t0, 0.45, 0.5);
+    hoot(t0 + 0.9, 0.7, 0.45);
+    if (rand() < 0.5) hoot(t0 + 1.75, 0.5, 0.35);
   }
+
 
   // ── Per-frame update ─────────────────────────────────────────────
   /**
@@ -291,6 +331,7 @@ export function createAudioSystem() {
    * @param {number} o.altitude 0–1
    * @param {number} [o.rain] 0–1 rain intensity
    * @param {number} [o.wind] 0–1 weather wind (0.33 is a normal breeze)
+   * @param {number} [o.fire] 0–1 loudness of the nearest campfire
    */
   function update(o) {
     if (!started || !ctx || ctx.state !== 'running') return;
@@ -328,6 +369,12 @@ export function createAudioSystem() {
       dripTimer = range(0.05, 0.5) / (rainAmt * (0.5 + trees));
     }
     rustleFilter.frequency.setTargetAtTime(1800 + gust * 1200, now, 0.5);
+
+    const fireNear = clamp01(o.fire ?? 0);
+    fireFlutter += (rand() - fireFlutter) * Math.min(1, dt * 3);
+    fireRoar.gain.setTargetAtTime(0.32 * fireNear * (0.7 + 0.5 * fireFlutter), now, 0.15);
+    fireRoarFilter.frequency.setTargetAtTime(260 + 220 * fireFlutter, now, 0.2);
+    fireHiss.gain.setTargetAtTime(0.022 * fireNear * (0.5 + fireFlutter), now, 0.2);
 
     river.gain.setTargetAtTime(0.42 * riverNear * riverNear, now, 0.5);
     riverFilter.frequency.setTargetAtTime(700 + riverNear * 1300, now, 0.5);

@@ -58,13 +58,14 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
   const random = rng(0x6b10b3 ^ 0x51a7c0de);
   const mobile = !!isMobile;
   const counts = {
-    reeds: mobile ? 520 : 1250,
-    cattails: mobile ? 160 : 380,
-    heather: mobile ? 1150 : 2700,
-    heatherBloom: mobile ? 1250 : 3000,
-    alpine: mobile ? 900 : 2100,
-    scree: mobile ? 420 : 980,
-    dune: mobile ? 500 : 1200
+    // Same plants on every device; phones only draw them less far.
+    reeds: 1250,
+    cattails: 380,
+    heather: 2700,
+    heatherBloom: 3000,
+    alpine: 2100,
+    scree: 980,
+    dune: 1200
   };
   const reedMat = new THREE.MeshStandardMaterial({ color: 0x75845a, roughness: 0.96, side: THREE.DoubleSide });
   const cattailMat = new THREE.MeshStandardMaterial({ color: 0x493b2d, roughness: 0.95 });
