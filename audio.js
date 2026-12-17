@@ -2,9 +2,10 @@
 //
 // Layers: wind (low roar + gusts + high-ground whistle), leaf rustle in
 // woodland, river rush, sea surf on a wave cycle, birdsong by day (a dawn
-// chorus near sunrise), crickets and the odd owl at night, surface-aware
-// footsteps and landing thuds. Everything goes through a gentle compressor so
-// the mix sits at a normal listening level.
+// chorus near sunrise), rain and leaf drips, crickets and the odd owl at
+// night. Everything goes through a gentle compressor so the mix sits at a
+// normal listening level. (Footsteps were removed: synthesised steps kept
+// sounding like hand-claps.)
 
 function makeRandom(seed) {
   // Own generator: the page replaces Math.random with a seeded sequence for
@@ -66,7 +67,7 @@ function silentWavUrl() {
 }
 
 export function createAudioSystem() {
-  let ctx = null, master = null, ambience = null, effects = null;
+  let ctx = null, master = null, ambience = null;
   let started = false, muted = false, unlockedSession = false;
   const MASTER_LEVEL = 1.0;
 
@@ -78,7 +79,7 @@ export function createAudioSystem() {
   // Modulation state
   let gust = 0.4, gustTarget = 0.4, gustTimer = 0;
   let wavePhase = rand() * 10;
-  let birdTimer = 1.5, owlTimer = 20, landingArmed = true;
+  let birdTimer = 1.5, owlTimer = 20;
 
   function loop(buffer, filterSetup, destGain) {
     const src = ctx.createBufferSource();
@@ -116,13 +117,6 @@ export function createAudioSystem() {
       master.connect(comp);
       comp.connect(ctx.destination);
       ambience = ctx.createGain(); ambience.gain.value = 1; ambience.connect(master);
-      // Footsteps and landings: kept well under the ambience, with the top end
-      // rolled off so no step has a hard, clap-like edge.
-      const fxTone = ctx.createBiquadFilter();
-      fxTone.type = 'lowpass'; fxTone.frequency.value = 2600; fxTone.Q.value = 0.5;
-      fxTone.connect(master);
-      effects = ctx.createGain(); effects.gain.value = 0.32; effects.connect(fxTone);
-
       const pink = noiseBuffer(ctx, 6, 'pink');
       const brown = noiseBuffer(ctx, 6, 'brown');
       const white = noiseBuffer(ctx, 3, 'white');
@@ -284,81 +278,6 @@ export function createAudioSystem() {
     if (rand() < 0.6) note(dest, t + 1.45, f, f * 0.9, 0.42, 0.16, 'triangle');
   }
 
-  // Soft-edged noise for footsteps: a short fade-in (no hard transient) and,
-  // optionally, sparse grains spread through it so it crunches rather than
-  // slapping.
-  function softNoise(dest, t, dur, attack, grains, filters, level, pan) {
-    const len = Math.floor(ctx.sampleRate * dur);
-    const a = Math.max(1, Math.floor(ctx.sampleRate * attack));
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      const env = Math.min(1, i / a) * Math.pow(1 - i / len, 1.6);
-      let v = (rand() * 2 - 1) * (1 - grains);
-      if (grains > 0 && rand() < 0.012) v += (rand() * 2 - 1) * 2.2 * grains;   // twig / leaf crackle
-      d[i] = v * env;
-    }
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    let node = src;
-    for (const [type, freq, Q] of filters) {
-      const f = ctx.createBiquadFilter();
-      f.type = type; f.frequency.value = freq; f.Q.value = Q;
-      node.connect(f); node = f;
-    }
-    const g = ctx.createGain();
-    g.gain.value = level;
-    node.connect(g);
-    if (ctx.createStereoPanner) {
-      const p = ctx.createStereoPanner(); p.pan.value = pan;
-      g.connect(p); p.connect(dest);
-    } else g.connect(dest);
-    src.start(t);
-  }
-
-  function softThump(dest, t, freq, dur, level) {
-    const o = ctx.createOscillator();
-    const g = ctx.createGain();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(freq * 0.7, t + dur);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(level, t + 0.012);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(dest);
-    o.start(t); o.stop(t + dur + 0.02);
-  }
-
-  let footSide = 1;
-  function playFootstep(surface, intensity) {
-    const t = ctx.currentTime + 0.005;
-    footSide = -footSide;
-    const pan = footSide * 0.12;
-    const k = (0.7 + intensity * 0.45) * range(0.75, 1.1);     // step-to-step variation
-    const v = range(0.85, 1.15);
-    if (surface === 'water') {
-      softNoise(effects, t, 0.28, 0.02, 0, [['lowpass', 1100 * v, 0.7], ['highpass', 180, 0.5]], 0.55 * k, pan);
-      softNoise(effects, t + 0.05, 0.18, 0.015, 0.4, [['bandpass', 1600 * v, 0.9]], 0.18 * k, pan);
-      softThump(effects, t, 80, 0.14, 0.18 * k);
-    } else if (surface === 'sand') {
-      softNoise(effects, t, 0.2, 0.025, 0.15, [['lowpass', 1300 * v, 0.6], ['highpass', 250, 0.5]], 0.4 * k, pan);
-      softThump(effects, t, 70, 0.1, 0.16 * k);
-    } else if (surface === 'rock') {
-      softNoise(effects, t, 0.09, 0.006, 0.3, [['bandpass', 1500 * v, 0.9]], 0.3 * k, pan);
-      softThump(effects, t, 110, 0.08, 0.2 * k);
-    } else {
-      // Grass and soil: a soft heel thud, then a muted crunch rolling off.
-      softThump(effects, t, 62, 0.12, 0.24 * k);
-      softNoise(effects, t + 0.02, 0.24, 0.035, 0.45, [['lowpass', 1900 * v, 0.6], ['highpass', 260, 0.5]], 0.36 * k, pan);
-    }
-  }
-
-  function playLanding(surface, strength) {
-    const t = ctx.currentTime;
-    softThump(effects, t, 60, 0.2, 0.45 * strength);
-    softNoise(effects, t + 0.01, 0.3, 0.03, 0.4, [['lowpass', surface === 'water' ? 1000 : 1400, 0.6], ['highpass', 200, 0.5]], 0.5 * strength, 0);
-  }
-
   // ── Per-frame update ─────────────────────────────────────────────
   /**
    * @param {object} o
@@ -370,12 +289,6 @@ export function createAudioSystem() {
    * @param {number} [o.nearWater] legacy: used for river if river not given
    * @param {number} [o.trees] 0–1 woodland cover around the player
    * @param {number} o.altitude 0–1
-   * @param {boolean} o.moving
-   * @param {boolean} o.sprinting
-   * @param {string} o.surface 'grass'|'rock'|'water'|'sand'
-   * @param {number} [o.groundSpeed] metres per second over the ground
-   * @param {number} [o.landed] impact speed this frame, 0 if none
-   * @param {boolean} [o.step] a foot touched down this frame
    * @param {number} [o.rain] 0–1 rain intensity
    * @param {number} [o.wind] 0–1 weather wind (0.33 is a normal breeze)
    */
@@ -392,7 +305,6 @@ export function createAudioSystem() {
     const dawn = o.dawn ?? 0;
     const rainAmt = o.rain ?? 0;
     const weatherWind = o.wind ?? 0.33;
-    const surface = o.surface || 'grass';
 
     // Gusts: a slow random walk the wind and leaves both follow.
     gustTimer -= dt;
@@ -449,14 +361,6 @@ export function createAudioSystem() {
         owlTimer = range(25, 70);
       }
     }
-
-    // Footsteps: the game sends a step event in time with the head-bob.
-    if (o.step) playFootstep(surface, o.sprinting ? 0.75 : 0.45);
-
-    if (o.landed > 4 && landingArmed) {
-      playLanding(surface, clamp01((o.landed - 3) / 8));
-      landingArmed = false;
-    } else if (!o.landed) landingArmed = true;
   }
 
   function setMuted(m) {
@@ -466,8 +370,6 @@ export function createAudioSystem() {
 
   return {
     resume, update, setMuted, ensure,
-    get state() { return ctx ? ctx.state : 'none'; },
-    // For testing from the console (?debug): play one footstep now.
-    debugFootstep(surface = 'grass', sprinting = false) { if (ctx && ctx.state === 'running') playFootstep(surface, sprinting ? 0.75 : 0.45); }
+    get state() { return ctx ? ctx.state : 'none'; }
   };
 }

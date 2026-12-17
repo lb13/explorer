@@ -17,7 +17,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 - Water that reflects the sky and glints in the sun
 - Wildlife that lives around you: deer herds, foxes, hares and birds graze, look up as you approach and bolt if you get close (sooner if you run)
 - Smoothed walking with momentum, slope and wading resistance, stride-matched head-bob and landing dip
-- Procedural soundscape: rain and dripping leaves, gusting wind, leaves, river and surf, birdsong with a dawn chorus, crickets and owls at night, footsteps by surface
+- Procedural soundscape: rain and dripping leaves, gusting wind, leaves, river and surf, birdsong with a dawn chorus, crickets and owls at night
 - Stamina-based sprinting, compass, time-of-day HUD, torch
 - The pause screen shows the build (deploy) time, read from the page's `Last-Modified` header
 - Desktop (WASD + mouse) and touch controls; device-aware rendering for mobile
