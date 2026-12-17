@@ -257,6 +257,32 @@ export function createCaves(o) {
   const ceilingAt = (p, lat, amp = 0.16) => p.f + p.H * (1 - amp) * Math.sqrt(Math.max(0, 1 - (lat / Math.max(0.3, p.w)) ** 2));
 
   const state = { cave: null, i: 0, s: 0, enclosure: 0, light: 1, depth: 0 };
+
+  // How far into each cave you have been (metres along it), for the map.
+  const EXPLORED_KEY = 'explorer.caves.v1';
+  let explored = {};
+  try { const e = JSON.parse(localStorage.getItem(EXPLORED_KEY) || '{}'); if (e && typeof e === 'object') explored = e; } catch (e) { /* none */ }
+  function markExplored(c, s) {
+    // You can see a few metres beyond where you stand.
+    const reach = Math.min(c.S.s[c.N - 1], s + 6);
+    const prev = explored[c.id] || 0;
+    if (reach < prev + 2) return;
+    explored[c.id] = Math.round(reach);
+    try { localStorage.setItem(EXPLORED_KEY, JSON.stringify(explored)); } catch (e) { /* ignore */ }
+  }
+  /** Explored passages as polylines of [x, z], for the map. */
+  function exploredPaths() {
+    const out = [];
+    for (const c of caves) {
+      const far = explored[c.id];
+      if (!far) continue;
+      const pts = [];
+      for (let i = 0; i < c.N && c.S.s[i] <= far; i += 2) pts.push([c.S.x[i], c.S.z[i]]);
+      const end = c.S.s[c.N - 1] <= far;
+      if (pts.length > 1) out.push({ id: c.id, points: pts, complete: end });
+    }
+    return out;
+  }
   const mouthSamples = Math.ceil(CAVE_CUT_LENGTH + 8);
 
   /**
@@ -287,6 +313,7 @@ export function createCaves(o) {
         L = locate(c, px, pz, L.i, 3);
         p = interp(c, L);
         state.i = L.i; state.s = p.s;
+        markExplored(c, p.s);
         state.enclosure = smooth(1, 10, p.s);
         state.light = Math.exp(-p.s / 6);
         state.depth = c.fM - p.f;
@@ -324,7 +351,9 @@ export function createCaves(o) {
   }
 
   // Ground inside the cave the player is in, for placing a fire (or null).
-  function floorAt(x, z) {
+  function floorAt(x, z) { const sp = spotAt(x, z); return sp ? sp.floor : null; }
+  // The same, with the roof height over it and how much daylight reaches it.
+  function spotAt(x, z) {
     if (!state.cave) return null;
     const c = state.cave;
     const L = locate(c, x, z, state.i, 10);
@@ -332,7 +361,7 @@ export function createCaves(o) {
     const p = interp(c, L);
     if (Math.abs(L.lat) > allowedLat(p, p.s < 20 ? 0.04 : 0.16)) return null;
     for (const col of c.colliders) if (Math.hypot(x - col.x, z - col.z) < col.r + 0.9) return null;
-    return walkFloor(p, L.lat);
+    return { floor: walkFloor(p, L.lat), roof: ceilingAt(p, L.lat), light: Math.exp(-Math.max(0, p.s) / 6), s: p.s };
   }
 
   // ── Around the mouths ───────────────────────────────────────────────
@@ -704,8 +733,8 @@ ${caveLights(THREE.ShaderChunk.lights_fragment_begin)}`);
   }
 
   return {
-    list: caves, state, step, floorAt, enter, pointAt, clearZone, rockiness, carve, build, terrainUniforms,
-    surfacePoint, caveMaterial, locate, interp, walkFloor, allowedLat,
+    list: caves, state, step, floorAt, spotAt, enter, pointAt, clearZone, rockiness, carve, build, terrainUniforms,
+    surfacePoint, caveMaterial, locate, interp, walkFloor, allowedLat, exploredPaths,
     get inCave() { return !!state.cave; },
     exit() { state.cave = null; }
   };
