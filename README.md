@@ -6,7 +6,9 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 ## Features
 
-- Procedural rolling terrain with mountain ranges, valleys and seven biomes, rendered at ~2 m detail around the player
+- Varied terrain built from noise: snow-capped mountain massifs in the west, along the north and in the south-east (peaks near 400 m), fells and lone hills, rolling downs and flat plains, rendered at ~2 m detail around the player
+- A dozen lakes, from a lake district in the south-west to a mountain tarn, with sandy margins and reedy shores. Wade in the shallows; out of your depth you swim
+- Organic regions instead of rectangles: pinewoods on the mountain flanks and in patches, heath on dry ground, wetlands on wet ground and around lakes, broadleaf woods in the lowlands; region colours blend into each other
 - A river carved into the land along its whole course, with banks and a gorge where it crosses the northern range
 - An eastern coast whose beach shelves into the sea, with surf along the waterline
 - Physically placed sun and moon driven by your device's clock **and date**: day length changes with the seasons, the moon shows its real phase, and the stars wheel around the pole
@@ -31,7 +33,8 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | World generation (terrain, river, coast, vegetation placement), player, HUD, main loop |
+| `index.html` | World generation (terrain mesh, river, coast, lakes, vegetation placement), player, HUD, main loop |
+| `landform.js` | The land's shape: mountains, hills, lakes and regions (biomes), from seeded gradient noise |
 | `atmosphere.js` | Sun/moon/star positions, sky dome, shared fog and scattering, light colour script |
 | `weather.js`, `rain.js` | Clock-seeded weather state; GPU rain streaks around the camera |
 | `forests.js` | Forest stand map, conifer needle-card model, forest planting and per-tree LOD |

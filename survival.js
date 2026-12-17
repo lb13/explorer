@@ -144,6 +144,7 @@ function makeRng(seed) {
  */
 export function createSurvival(THREE, o) {
   const { scene, isMobile, heightAt, slopeAt, riverDistanceAt, seaLevel, findColliders, addCollider, removeCollider } = o;
+  const waterAt = o.waterAt || (() => -Infinity), isShore = o.isShore || (() => false);
   const rng = makeRng(Date.now() & 0xffffffff);
 
   const style = document.createElement('style');
@@ -361,7 +362,7 @@ export function createSurvival(THREE, o) {
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     const x = p.x + fx * 2.3, z = p.z + fz * 2.3;
     const h = heightAt(x, z);
-    if (h < seaLevel + 0.25 || riverDistanceAt(x, z) < 11) { say('Too wet here. Find dry ground for a fire.'); return false; }
+    if (waterAt(x, z) > h - 0.25 || riverDistanceAt(x, z) < 11) { say('Too wet here. Find dry ground for a fire.'); return false; }
     if (slopeAt(x, z) > 0.42) { say('Too steep here. Find level ground.'); return false; }
     for (const c of findColliders(x, z, 2.5)) {
       if (Math.hypot(c.x - x, c.z - z) < c.r + 0.9) { say(c.kind === 'fire' ? 'There is already a fire here.' : 'Not enough room here. Step into the open.'); return false; }
@@ -426,7 +427,7 @@ export function createSurvival(THREE, o) {
     const slope = slopeAt(p.x, p.z);
     const river = riverDistanceAt(p.x, p.z);
     const h = heightAt(p.x, p.z);
-    if (slope > 0.38 || (river > 8 && river < 22) || (p.x > 4700 && h > seaLevel)) {
+    if (slope > 0.38 || (river > 8 && river < 22) || (p.x > 4700 && h > seaLevel) || (isShore(p.x, p.z) && waterAt(p.x, p.z) < h)) {
       const key = 'ground:' + Math.floor(p.x / 14) + ',' + Math.floor(p.z / 14);
       if (spotLeft(key, 2) <= 0 || bag.stones >= ITEMS.stones.max) return null;
       return { label: 'E · Gather stones', short: 'GATHER', kind: 'gather', item: 'stones', key, cap: 2, from: 'ground' };
