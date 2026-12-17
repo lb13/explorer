@@ -114,15 +114,20 @@ void main(){ vec2 c = gl_PointCoord - 0.5; float a = 1.0 - smoothstep(0.2, 0.5, 
   vec3 col = mix(vec3(1.0, 0.75, 0.35), vec3(0.9, 0.2, 0.03), vLife);
   gl_FragColor = vec4(col * a * (1.0 - vLife) * 1.6 * min(1.0, uPower * 1.5), 1.0); }`;
 const SMOKE_VERT = `
-uniform float uTime; uniform float uPixel; uniform float uPower;
+uniform float uTime; uniform float uPixel; uniform float uPower; uniform float uRoof;
 attribute vec3 aSeed; varying float vLife;
 void main(){
   float life = fract(uTime * (0.06 + aSeed.x * 0.04) + aSeed.y);
   vLife = life;
   vec3 p = position;
-  p.y += 0.8 + life * (5.0 + aSeed.z * 3.0);
-  p.x += (aSeed.x - 0.5) * life * 2.2 + sin(life * 4.0 + aSeed.z * 20.0) * 0.3;
-  p.z += (aSeed.z - 0.5) * life * 2.2;
+  float rise = 0.8 + life * (5.0 + aSeed.z * 3.0);
+  // Under a roof it climbs to the rock, then spreads out along it.
+  float top = max(0.9, uRoof - 0.5);
+  float pool = max(0.0, rise - top);
+  p.y += min(rise, top) - pool * 0.03;
+  float spread = 2.2 + pool * 0.9;
+  p.x += (aSeed.x - 0.5) * life * spread + sin(life * 4.0 + aSeed.z * 20.0) * 0.3;
+  p.z += (aSeed.z - 0.5) * life * spread;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = uPixel * (30.0 + life * 120.0) / max(1.0, -mv.z) * step(0.02, uPower);
@@ -145,8 +150,8 @@ function makeRng(seed) {
 export function createSurvival(THREE, o) {
   const { scene, isMobile, heightAt, slopeAt, riverDistanceAt, seaLevel, findColliders, addCollider, removeCollider } = o;
   const waterAt = o.waterAt || (() => -Infinity), isShore = o.isShore || (() => false);
-  // Inside a cave: o.caveFloorAt(x, z) gives the cave floor there (or null).
-  const inCave = o.inCave || (() => false), caveFloorAt = o.caveFloorAt || (() => null);
+  // o.caveSpotAt(x, z) gives { floor, roof, light } there (or null).
+  const inCave = o.inCave || (() => false), caveSpotAt = o.caveSpotAt || (() => null);
   const rng = makeRng(Date.now() & 0xffffffff);
 
   const style = document.createElement('style');
@@ -228,6 +233,28 @@ export function createSurvival(THREE, o) {
   const charMat = new THREE.MeshStandardMaterial({ color: 0x1d1814, roughness: 1 });
   const emberMat = new THREE.MeshStandardMaterial({ color: 0x2a1a12, roughness: 1, emissive: 0xff4a10, emissiveIntensity: 0 });
   const ashMat = new THREE.MeshStandardMaterial({ color: 0x2c2a27, roughness: 1, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const sharedMats = new Set([stoneMat, logMat, charMat, ashMat]);
+  // Cave-shaded copies of the ring materials: direct sun and sky light scaled
+  // by how much daylight gets this far in (the fire's own light is untouched).
+  const caveMats = new Map();
+  function caveShaded(base, light) {
+    const q = Math.round(Math.min(1, light) * 20) / 20;
+    const key = base.uuid + q;
+    let m = caveMats.get(key);
+    if (m) return m;
+    m = base.clone();
+    m.onBeforeCompile = shader => {
+      shader.uniforms.uSkyReach = { value: q };
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uSkyReach;')
+        .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
+          .replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= uSkyReach;')
+          .replace('\n#endif\n#if defined( RE_IndirectSpecular )', '\n\tirradiance *= max(uSkyReach, 0.04);\n#endif\n#if defined( RE_IndirectSpecular )'));
+    };
+    m.customProgramCacheKey = () => 'fire-cave';
+    caveMats.set(key, m); sharedMats.add(m);
+    return m;
+  }
   const flameGeo = new THREE.PlaneGeometry(0.95, 1.45).translate(0, 0.72, 0);
   const glowGeo = new THREE.PlaneGeometry(3.4, 3.4).translate(0, 0.9, 0);
   const pixel = Math.min(isMobile ? 1.5 : 2, window.devicePixelRatio || 1);
@@ -257,19 +284,24 @@ export function createSurvival(THREE, o) {
     } catch (e) { /* none */ }
   }
   const saveFires = () => {
-    try { localStorage.setItem(FIRES_KEY, JSON.stringify(fires.map(f => ({ id: f.id, x: f.x, z: f.z, y: f.y, litUntil: f.litUntil, built: f.built, rot: f.rot })))); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(FIRES_KEY, JSON.stringify(fires.map(f => ({ id: f.id, x: f.x, z: f.z, y: f.y, cave: f.cave, litUntil: f.litUntil, built: f.built, rot: f.rot })))); } catch (e) { /* ignore */ }
   };
 
   function makeFire(d) {
-    const f = { id: d.id || (Date.now().toString(36) + Math.floor(rng() * 1e6).toString(36)), x: d.x, z: d.z, y: Number.isFinite(d.y) ? d.y : undefined, litUntil: d.litUntil || 0, built: d.built || Date.now(), rot: d.rot ?? rng() * 6.28, power: 0 };
+    const f = { id: d.id || (Date.now().toString(36) + Math.floor(rng() * 1e6).toString(36)), x: d.x, z: d.z, y: Number.isFinite(d.y) ? d.y : undefined, litUntil: d.litUntil || 0, built: d.built || Date.now(), rot: d.rot ?? rng() * 6.28, power: 0,
+      cave: d.cave && Number.isFinite(d.cave.roof) ? { roof: d.cave.roof, light: Math.max(0, Math.min(1, +d.cave.light || 0)) } : null };
+    // Fires laid in a cave before they were marked as such: well below the land above.
+    if (!f.cave && f.y !== undefined && f.y < heightAt(f.x, f.z) - 3) f.cave = { roof: 4, light: 0 };
+    // Underground the sun and sky barely reach the ring: shade it as the cave walls are.
+    const mat = m => f.cave ? caveShaded(m, f.cave.light) : m;
     const r = makeRng(Math.floor(Math.abs(f.x * 73.1 + f.z * 19.7)) + 1);
     const g = new THREE.Group();
     g.position.set(f.x, f.y ?? heightAt(f.x, f.z), f.z);
     g.rotation.y = f.rot;
-    const ash = new THREE.Mesh(ashGeo, ashMat); ash.position.y = 0.03; ash.renderOrder = 1; g.add(ash);
+    const ash = new THREE.Mesh(ashGeo, mat(ashMat)); ash.position.y = 0.03; ash.renderOrder = 1; g.add(ash);
     for (let i = 0; i < 9; i++) {
       const a = i / 9 * Math.PI * 2 + (r() - 0.5) * 0.3;
-      const s = new THREE.Mesh(stoneGeo, stoneMat);
+      const s = new THREE.Mesh(stoneGeo, mat(stoneMat));
       s.position.set(Math.cos(a) * 0.66, 0.06, Math.sin(a) * 0.66);
       s.scale.set(1 + r() * 0.5, 0.7 + r() * 0.4, 1 + r() * 0.4);
       s.rotation.set(r() * 3, r() * 3, r() * 3);
@@ -279,7 +311,7 @@ export function createSurvival(THREE, o) {
     f.logs = [];
     for (let i = 0; i < 4; i++) {
       const a = i / 4 * Math.PI * 2 + 0.4;
-      const l = new THREE.Mesh(logGeo, logMat);
+      const l = new THREE.Mesh(logGeo, mat(logMat));
       // Leaning teepee: feet out on the ring, tops meeting over the centre.
       l.position.set(Math.cos(a) * 0.2, 0.3, Math.sin(a) * 0.2);
       l.rotation.set(0, -a, 0);
@@ -316,7 +348,7 @@ export function createSurvival(THREE, o) {
     }));
     f.smoke = new THREE.Points(smokeGeo, new THREE.ShaderMaterial({
       vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG, transparent: true, depthWrite: false,
-      uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uPixel: { value: pixel * (window.innerHeight || 800) / 14 }, uSmoke: { value: new THREE.Color(0x8d8a86) } }
+      uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uPixel: { value: pixel * (window.innerHeight || 800) / 14 }, uSmoke: { value: new THREE.Color(0x8d8a86) }, uRoof: { value: f.cave ? f.cave.roof : 99 } }
     }));
     f.embers.renderOrder = 4; f.smoke.renderOrder = 5;
     g.add(f.embers, f.smoke);
@@ -329,7 +361,7 @@ export function createSurvival(THREE, o) {
   }
   function removeFire(f) {
     scene.remove(f.group);
-    f.group.traverse(n => { if (n.material && n.material !== stoneMat && n.material !== logMat && n.material !== charMat && n.material !== ashMat) n.material.dispose(); });
+    f.group.traverse(n => { if (n.material && !sharedMats.has(n.material)) n.material.dispose(); });
     f.coals.geometry.dispose();
     if (f.collider) removeCollider(f.collider);
     fires.splice(fires.indexOf(f), 1);
@@ -345,7 +377,8 @@ export function createSurvival(THREE, o) {
     const left = burnLeft(f, now);
     const lit = left > 0;
     const charred = !lit || left < 15 * MIN;
-    for (const l of f.logs) l.material = charred ? charMat : logMat;
+    const lm = charred ? charMat : logMat;
+    for (const l of f.logs) l.material = f.cave ? caveShaded(lm, f.cave.light) : lm;
     f.billboard.visible = f.embers.visible = f.smoke.visible = lit;
   }
 
@@ -363,11 +396,12 @@ export function createSurvival(THREE, o) {
     const p = o.getPlayer();
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     const x = p.x + fx * 2.3, z = p.z + fz * 2.3;
-    let h, caveY;
+    let h, caveY, spot = null;
     if (inCave()) {
-      caveY = caveFloorAt(x, z);
-      if (caveY === null) { say('Not enough room here. Find a wider spot.'); return false; }
-      h = caveY;
+      spot = caveSpotAt(x, z);
+      if (!spot) { say('Not enough room here. Find a wider spot.'); return false; }
+      if (spot.roof - spot.floor < 2.2) { say('The roof is too low here for a fire.'); return false; }
+      h = caveY = spot.floor;
     } else {
       h = heightAt(x, z);
       if (waterAt(x, z) > h - 0.25 || riverDistanceAt(x, z) < 11) { say('Too wet here. Find dry ground for a fire.'); return false; }
@@ -384,7 +418,7 @@ export function createSurvival(THREE, o) {
       const cold = fires.filter(f => burnLeft(f, Date.now()) <= 0).sort((a, b) => a.built - b.built)[0] || fires[0];
       removeFire(cold);
     }
-    makeFire({ x, z, y: caveY, litUntil: Date.now() + BUILD_BURN, built: Date.now() });
+    makeFire({ x, z, y: caveY, cave: spot ? { roof: +(spot.roof - spot.floor).toFixed(2), light: +spot.light.toFixed(3) } : undefined, litUntil: Date.now() + BUILD_BURN, built: Date.now() });
     saveFires(); saveBag();
     say('You build a ring of stones and light a fire. (E to add firewood)', 3);
     return true;
@@ -525,17 +559,22 @@ export function createSurvival(THREE, o) {
       if (power <= 0 || dist > 400) continue;
       f.billboard.rotation.y = Math.atan2(_cam.x - f.x, _cam.z - f.z) - f.rot;
       for (const m of f.flames) { m.material.uniforms.uTime.value = env.elapsed; m.material.uniforms.uPower.value = power; }
-      f.glow.material.uniforms.uPower.value = power * (0.35 + 0.65 * env.night);
+      // Underground it is always night as far as the fire is concerned.
+      const dark = f.cave ? Math.max(env.night, 1 - f.cave.light) : env.night;
+      f.glow.material.uniforms.uPower.value = power * (0.35 + 0.65 * dark);
       f.embers.material.uniforms.uTime.value = env.elapsed; f.embers.material.uniforms.uPower.value = power;
       f.smoke.material.uniforms.uTime.value = env.elapsed; f.smoke.material.uniforms.uPower.value = power;
-      f.smoke.material.uniforms.uSmoke.value.setScalar(0.12 + 0.45 * env.daylight);
+      if (f.cave) f.smoke.material.uniforms.uSmoke.value.setRGB(0.2 + 0.25 * power, 0.14 + 0.16 * power, 0.1 + 0.1 * power);
+      else f.smoke.material.uniforms.uSmoke.value.setScalar(0.12 + 0.45 * env.daylight);
     }
     lightFire = nearest;
     if (nearest) {
       const power = firePower(nearest, now);
       const flicker = 0.82 + 0.1 * Math.sin(env.elapsed * 13.1) + 0.06 * Math.sin(env.elapsed * 23.7 + 1.3) + 0.05 * Math.sin(env.elapsed * 5.3);
       light.position.set(nearest.x, nearest.group.position.y + 0.9, nearest.z);
-      light.intensity = 32 * power * flicker * (0.4 + 0.6 * env.night);
+      const dark = nearest.cave ? Math.max(env.night, 1 - nearest.cave.light) : env.night;
+      // Underground the eye has opened up to the dark: the same flames light far more.
+      light.intensity = 32 * power * flicker * (0.4 + 0.6 * dark) * (nearest.cave ? 0.4 : 1);
     } else light.intensity = 0;
 
     // Warmth.

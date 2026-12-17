@@ -1443,6 +1443,7 @@ const fieldMap = createMap({
   // the mesh's flat triangles shows up as diagonal stripes.
   height: renderedHeight, riverDistance: riverDistanceAt, stands: standsAt,
   places: () => journal ? journal.foundPlaces() : [],
+  caves: () => caves ? caves.exploredPaths() : [],
   groundColour(mx, mz, out) {
     // Bilinear sample of the terrain's vertex colours.
     const fx = Math.max(0, Math.min(SEG - 0.001, (mx + SIZE / 2) / TERRAIN_STEP));
@@ -1460,7 +1461,7 @@ const survival = createSurvival(THREE, {
   scene, isMobile, heightAt, slopeAt, riverDistanceAt, seaLevel: SEA_LEVEL,
   waterAt: waterSurfaceAt, isShore: (sx, sz) => !!landform.nearLake(sx, sz, 1.25),
   findColliders, addCollider, removeCollider, findGatherSpots,
-  inCave: () => caves.inCave, caveFloorAt: (fx, fz) => caves.floorAt(fx, fz),
+  inCave: () => caves.inCave, caveSpotAt: (fx, fz) => caves.spotAt(fx, fz),
   getPlayer: () => ({ x, z, yaw }),
   onOpenChange: onUiChange,
   onAction(short) {
@@ -1473,7 +1474,16 @@ const actTouch = document.getElementById('actTouch');
 const anomalies = createAnomalies(THREE, {
   scene, heightAt,
   isWet: (ax, az) => waterSurfaceAt(ax, az) > renderedHeight(ax, az) - 0.3,
-  pointsOfInterest: () => [...landform.lakes, ...landmarkSites, ...caveSites, ...survival.fires]
+  pointsOfInterest: () => [...landform.lakes, ...landmarkSites, ...caveSites, ...survival.fires],
+  cavePoint: (id, s) => caves.pointAt(id, s),
+  onCaveFigure(id, fx, fz, how) {
+    if (!journal) return;
+    const name = journal.placeName('cave' + id) || 'the cave';
+    const note = how === 'close'
+      ? 'Far down the passage, at the end of the torchlight, something was standing. I walked towards it. The torch guttered, and when it steadied there was nothing there. I did not go further.'
+      : 'Something tall in the torch beam, far down the passage, facing me. Then it turned and walked away into the dark, unhurried. There is no other way out of ' + name + '. I think.';
+    journal.record('cave-figure-' + Date.now(), 'strange', 'In ' + name + '?', note, fx, fz);
+  }
 });
 // Fireflies like wet, sheltered lowland: marsh, lake margins, riverbanks, wood edges.
 const nightlife = createNightlife({
@@ -1868,6 +1878,7 @@ function animate() {
   });
   anomalies.update(dt, {
     camera, elapsed, daylight, night: atmo.night, cover: wx.cover, torchOn, torchAngle: torch.angle,
+    cave: caves.inCave ? { id: caves.state.cave.id, s: caves.state.s, length: caves.state.cave.length } : null,
     player: { x, z, vx: moveVX, vz: moveVZ, speed: groundSpeed }
   });
   const riverDistance = Math.abs(x - riverX(z));
@@ -1923,6 +1934,7 @@ function animate() {
   if (torchOn) {
     camera.getWorldDirection(_torchDirection);
     torch.position.copy(camera.position);
+    torch.intensity = 145 * anomalies.torchDim;
     torchTarget.position.copy(camera.position).addScaledVector(_torchDirection, 32);
   }
 

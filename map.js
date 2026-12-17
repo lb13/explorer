@@ -55,6 +55,7 @@ const CSS = `
  * @param {()=>{x:number,z:number,yaw:number}} o.getPlayer
  * @param {(open:boolean)=>void} o.onOpenChange
  * @param {()=>{x:number,z:number,name:string,kind:string}[]} [o.places] named places to label
+ * @param {()=>{points:number[][],complete:boolean}[]} [o.caves] explored cave passages
  * @param {boolean} o.isMobile
  */
 export function createMap(o) {
@@ -215,6 +216,23 @@ export function createMap(o) {
       g.beginPath(); g.moveTo(0, sy); g.lineTo(cssW, sy); g.stroke();
       if (sx > 20 && sx < cssW - 20) g.fillText((k >= 0 ? 'E' : 'W') + Math.abs(k), sx + 3, cssH - 44);
       if (sy > 60 && sy < cssH - 60) g.fillText((k <= 0 ? 'N' : 'S') + Math.abs(k), 6, sy - 3);
+    }
+    // Cave passages you have walked: dashed, as they run under the hills.
+    if (o.caves) {
+      g.save();
+      g.lineCap = 'round'; g.lineJoin = 'round';
+      for (const c of o.caves()) {
+        g.beginPath();
+        c.points.forEach(([px, pz], k) => { const [sx, sy] = toScreen(px, pz); k ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
+        g.setLineDash([]); g.lineWidth = 4; g.strokeStyle = 'rgba(20,16,12,0.55)'; g.stroke();
+        g.setLineDash([5, 4]); g.lineWidth = 2; g.strokeStyle = 'rgba(236,214,170,0.95)'; g.stroke();
+        if (c.complete) {
+          const [ex, ey] = toScreen(...c.points[c.points.length - 1]);
+          g.setLineDash([]); g.fillStyle = 'rgba(236,214,170,0.95)';
+          g.beginPath(); g.arc(ex, ey, 3, 0, Math.PI * 2); g.fill();
+        }
+      }
+      g.restore();
     }
     // Named places you have found.
     if (o.places) {

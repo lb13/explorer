@@ -35,6 +35,8 @@ const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
  * @param {(x:number,z:number)=>number} o.heightAt
  * @param {(x:number,z:number)=>boolean} o.isWet  water at a point
  * @param {()=>{x:number,z:number}[]} o.pointsOfInterest
+ * @param {(id:number,s:number)=>number[]} [o.cavePoint]  [x, z, floor, heading] s metres into a cave
+ * @param {(id:number,x:number,z:number,how:string)=>void} [o.onCaveFigure]
  */
 export function createAnomalies(THREE, o) {
   const { scene, heightAt, isWet } = o;
@@ -186,10 +188,10 @@ export function createAnomalies(THREE, o) {
 
   // ── Emloids ─────────────────────────────────────────────────────
   const skin = new THREE.MeshStandardMaterial({ color: 0x5f5a52, roughness: 1, metalness: 0 });
-  function makeEmloid() {
+  function makeEmloid(mat = skin) {
     const root = new THREE.Group();
     const body = new THREE.Group(); root.add(body);
-    const part = (geo, x, y, z, parent = body) => { const m = new THREE.Mesh(geo, skin); m.position.set(x, y, z); parent.add(m); return m; };
+    const part = (geo, x, y, z, parent = body) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
     // Slightly too tall, too thin, arms slightly too long. No face.
     part(new THREE.CylinderGeometry(0.16, 0.12, 0.78, 8), 0, 1.38, 0);
     part(new THREE.CylinderGeometry(0.13, 0.15, 0.2, 8), 0, 0.98, 0);
@@ -197,7 +199,7 @@ export function createAnomalies(THREE, o) {
     const head = new THREE.Group(); head.position.set(0, 1.95, 0); body.add(head);
     const skull = part(new THREE.SphereGeometry(0.12, 10, 8), 0, 0.09, 0, head); skull.scale.set(0.85, 1.35, 1);
     const limb = (len, r0, r1) => new THREE.CylinderGeometry(r0, r1, len, 6).translate(0, -len / 2, 0);
-    const mkPivot = (x, y, geo) => { const p = new THREE.Group(); p.position.set(x, y, 0); body.add(p); p.add(new THREE.Mesh(geo, skin)); return p; };
+    const mkPivot = (x, y, geo) => { const p = new THREE.Group(); p.position.set(x, y, 0); body.add(p); p.add(new THREE.Mesh(geo, mat)); return p; };
     const armGeo = limb(0.98, 0.04, 0.028), legGeo = limb(0.98, 0.065, 0.035);
     const armL = mkPivot(-0.21, 1.72, armGeo), armR = mkPivot(0.21, 1.72, armGeo);
     const legL = mkPivot(-0.08, 0.98, legGeo), legR = mkPivot(0.08, 0.98, legGeo);
@@ -366,12 +368,119 @@ export function createAnomalies(THREE, o) {
   let saveTimer = 2;
   addEventListener('pagehide', save);
 
+  // ── Down in the caves ───────────────────────────────────────────
+  // Very rarely, deep in a cave with your torch on, one stands further down
+  // the passage at the edge of the beam. Look at it for a moment, or walk
+  // towards it, and it is gone. No sun reaches it: only the torch shows it.
+  const CAVE_ODDS = 0.2, CAVE_COOLDOWN = 40 * MIN, CAVE_KEY = 'explorer.caveFigure.v1';
+  const caveSkin = skin.clone();
+  caveSkin.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
+      .replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= 0.0;')
+      .replace('\n#endif\n#if defined( RE_IndirectSpecular )', '\n\tirradiance *= 0.02;\n#endif\n#if defined( RE_IndirectSpecular )'));
+  };
+  caveSkin.customProgramCacheKey = () => 'emloid-cave';
+  const lurker = { model: null, visit: null, state: 'none', s: 0, seen: 0, until: 0, x: 0, z: 0, y: 0, yaw: 0, dim: 1, dimUntil: 0 };
+  let lastCaveFigure = 0;
+  try { lastCaveFigure = +localStorage.getItem(CAVE_KEY) || 0; } catch (e) { /* none */ }
+  function lurkerGone(how) {
+    lurker.state = 'gone';
+    if (lurker.model) lurker.model.root.visible = false;
+    if (how && o.onCaveFigure) o.onCaveFigure(lurker.visit.id, lurker.x, lurker.z, how);
+  }
+  // Is the passage open between the player and s metres in? The centre line
+  // must stay close to the straight line between the two.
+  function clearLine(id, px, pz, s0, s1, slack = 1.6) {
+    const [ex, ez] = o.cavePoint(id, s1);
+    const lx = ex - px, lz = ez - pz, len = Math.hypot(lx, lz) || 1;
+    for (let s = s0 + 3; s < s1 - 1; s += 3) {
+      const [cx, cz] = o.cavePoint(id, s);
+      if (Math.abs((cx - px) * lz - (cz - pz) * lx) / len > slack) return false;
+    }
+    return true;
+  }
+  function updateLurker(dt, env) {
+    const cave = env.cave, now = performance.now();
+    if (!cave || !o.cavePoint) {
+      if (lurker.visit && lurker.model) lurker.model.root.visible = false;
+      lurker.visit = null; lurker.state = 'none';
+      return;
+    }
+    if (!lurker.visit || lurker.visit.id !== cave.id) {
+      // A new visit: decide now whether anything is down here this time.
+      const due = Date.now() - lastCaveFigure > CAVE_COOLDOWN;
+      lurker.visit = { id: cave.id };
+      lurker.state = (lurker.force || (due && random() < CAVE_ODDS)) ? 'waiting' : 'none';
+      lurker.force = false;
+    }
+    if (lurker.state === 'waiting' && (lurker.check = (lurker.check || 0) - dt) <= 0) {
+      lurker.check = 0.5;
+      // Somewhere 18–32 m on that you could see from here, along the beam.
+      let ahead = 0;
+      if (cave.s > 40 && env.torchOn) {
+        env.camera.getWorldDirection(_fwd);
+        for (let a = 32; a >= 18; a -= 2) {
+          if (cave.s + a > cave.length - 4) continue;
+          const [qx, qz] = o.cavePoint(cave.id, cave.s + a);
+          const d = Math.hypot(qx - env.player.x, qz - env.player.z) || 1;
+          const dot = (_fwd.x * (qx - env.player.x) + _fwd.z * (qz - env.player.z)) / d / Math.max(0.2, Math.hypot(_fwd.x, _fwd.z));
+          if (dot > Math.cos(env.torchAngle * 0.9) && clearLine(cave.id, env.player.x, env.player.z, cave.s, cave.s + a)) { ahead = a; break; }
+        }
+      }
+      if (ahead) {
+        if (!lurker.model) { lurker.model = makeEmloid(caveSkin); }
+        const [px, pz, fy] = o.cavePoint(cave.id, cave.s + ahead);
+        lurker.s = cave.s + ahead; lurker.x = px; lurker.z = pz; lurker.y = fy;
+        lurker.state = 'standing'; lurker.seen = 0; lurker.until = now + 90000;
+        lastCaveFigure = Date.now();
+        try { localStorage.setItem(CAVE_KEY, String(lastCaveFigure)); } catch (e) { /* ignore */ }
+      }
+    }
+    if (lurker.state !== 'standing' && lurker.state !== 'retreat') return;
+    const m = lurker.model, player = env.player;
+    const dx = lurker.x - player.x, dz = lurker.z - player.z, dist = Math.hypot(dx, dz);
+    env.camera.getWorldDirection(_fwd);
+    _toE.set(lurker.x - _cam.x, lurker.y + 1.4 - _cam.y, lurker.z - _cam.z).normalize();
+    const inBeam = env.torchOn && _fwd.dot(_toE) > Math.cos(env.torchAngle * 1.1) && dist < 58 &&
+      clearLine(lurker.visit.id, player.x, player.z, cave.s, lurker.s, 2.2);
+    if (lurker.state === 'standing') {
+      // Facing you, perfectly still.
+      lurker.yaw = Math.atan2(-dx, -dz);
+      if (inBeam) lurker.seen += dt;
+      if (dist < 11) {
+        // Too close: the torch gutters, and when it steadies the passage is empty.
+        lurker.dim = 0.05; lurker.dimUntil = now + 380;
+        lurkerGone('close');
+        return;
+      }
+      if (lurker.seen > 0.6) { lurker.state = 'retreat'; lurker.until = now + 2600; }
+      if (now > lurker.until) { lurkerGone(null); return; }
+    } else {
+      // It turns and walks away down the passage, into the dark.
+      lurker.s += dt * 2.4;
+      const [px, pz, fy, hd] = o.cavePoint(lurker.visit.id, lurker.s);
+      lurker.x = px; lurker.z = pz; lurker.y = fy;
+      lurker.yaw += wrapAngle(Math.atan2(Math.cos(hd), Math.sin(hd)) - lurker.yaw) * Math.min(1, dt * 4);
+      if (!inBeam || now > lurker.until || dist < 11) { lurkerGone('retreat'); return; }
+    }
+    m.root.visible = true;
+    m.root.position.set(lurker.x, lurker.y, lurker.z);
+    m.root.rotation.y = lurker.yaw;
+    const walk = lurker.state === 'retreat' ? Math.sin(now * 0.006) * 0.35 : 0;
+    m.legL.rotation.x = walk; m.legR.rotation.x = -walk;
+    m.armL.rotation.x = -walk * 0.6; m.armR.rotation.x = walk * 0.6;
+    m.head.rotation.y = lurker.state === 'standing' ? Math.sin(now * 0.0004) * 0.08 : 0;
+  }
+
   return {
-    ufos, emloids,
+    ufos, emloids, lurker,
+    /** Torch brightness factor (the torch gutters when something is near). */
+    get torchDim() { return performance.now() < lurker.dimUntil ? lurker.dim : 1; },
     update(dt, env) {
       _cam.copy(env.camera.position);
       updateUfos(dt, env);
       updateEmloids(dt, env);
+      updateLurker(dt, env);
       saveTimer -= dt;
       if (saveTimer <= 0) { saveTimer = 2; save(); }
     },
@@ -383,6 +492,8 @@ export function createAnomalies(THREE, o) {
       if (low) { u.low = false; u.legs = 6; u.pos.set(player.x + 900, 140, player.z - 600); u.target.set(player.x - 900, 120, player.z - 500); u.move = 'drift'; u.speed = 60; }
       return u;
     },
+    /** Debug: the next cave visit (or this one, from here on) has a figure. */
+    summonCaveFigure() { lurker.visit = null; lurker.force = true; },
     summonEmloid(player, dist = 150, yaw = 0) {
       const e = emloids[0];
       e.x = player.x - Math.sin(yaw) * dist; e.z = player.z - Math.cos(yaw) * dist;
