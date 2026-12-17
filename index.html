@@ -76,7 +76,9 @@ addEventListener('unhandledrejection',e=>{let l=document.getElementById('loading
 <script type="module">
 import * as THREE from 'three';
 import { buildEnvironmentAssets } from './environment-assets.js';
-import { buildTreeSpecies, updateTreeWind } from './tree-assets.js';
+import { buildTreeSpecies } from './tree-assets.js';
+import { createWoodFloor } from './woodfloor.js';
+import { SPECIES, VARIANTS, growArchetype, makeBarkTexture, makeNeedleTuftTexture, addGrownWind, updateGrownWind, instanceTrees, blockStands, hash2, valueNoise } from './trees.js';
 import { buildWildlife, updateWildlife } from './wildlife.js';
 import { createTracks, createTrailMask } from './tracks.js';
 import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
@@ -91,8 +93,8 @@ import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
 import { createGrassField } from './grass-field.js';
 import { createSeasons } from './seasons.js';
 import { createDetailTerrain, DETAIL_HEIGHT_GLSL } from './terrain-detail.js';
-import { makeLeafTexture, makeLeafCardGeometry, makeLeafCardMaterial } from './leaf-cards.js';
-import { makeStandMap, makeNeedleTexture, makeConiferTierGeometry, addInstanceLod, plantForests, instancedFrom } from './forests.js';
+import { makeLeafTexture, makeLeafCardMaterial } from './leaf-cards.js';
+import { makeStandMap, makeNeedleTexture, addInstanceLod, plantForests } from './forests.js';
 import { chunkInstancedMeshes, updateChunkVisibility, addFoliageShading } from './render-utils.js';
 import { createMap } from './map.js';
 import { createLandform } from './landform.js';
@@ -212,11 +214,16 @@ if (!isMobile) {
 const mat = (c, r = 0.92) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
 const groundMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0, vertexColors: true });
 const barkMats = [0x4e3f32, 0x5c4a3a, 0x463a30, 0x3a3228].map(c => mat(c, 0.98));
-const leafMats = [0x3e5638, 0x4a6340, 0x5a7548, 0x6a8450, 0x2e4830, 0x728050].map(c => mat(c, 0.86));
-const pineMats = [0x2a4230, 0x3a5238, 0x4a6240].map(c => mat(c, 0.88));
+// three.js draws four values from Math.random (the world's seeded generator)
+// for the id of every geometry, material, texture and object it makes. The
+// old leaf, crown and pine materials and meshes are gone (trees.js grows the
+// trees now), so their draws are replayed where they were made: everything
+// placed from the generator keeps its position.
+const replayIds = n => { for (let i = 0; i < n * 4; i++) Math.random(); };
+replayIds(6 + 3); // leaf and pine materials
 
 // Subtle vertex-level wind animation shared by foliage materials (including instanced trees).
-const windMaterials = [...leafMats, ...pineMats];
+const windMaterials = [];
 for (const foliageMat of windMaterials) {
   foliageMat.onBeforeCompile = shader => {
     shader.uniforms.uWindTime = { value: 0 };
@@ -578,7 +585,8 @@ for (let i = 0; i < pos.count; i++) {
   d *= THREE.MathUtils.smoothstep(riverDistanceAt(gx, gz), 16, 25);
   d *= 1 - 0.55 * THREE.MathUtils.smoothstep(forestDensity(gx, gz), 0.55, 0.9);
   const gStand = standsAt(gx, gz);
-  d *= 1 - 0.8 * Math.max(gStand.conifer, gStand.broadleaf);
+  // Little grass under a closed canopy: litter, bracken and moss instead.
+  d *= 1 - 0.93 * THREE.MathUtils.smoothstep(Math.max(gStand.conifer, gStand.broadleaf), 0.1, 0.75);
   d *= 1 - caves.rockiness(gx, gz);
   for (let k = 0; k < 3; k++) groundData[i * 4 + k] = Math.round(Math.sqrt(Math.min(1, terrainColours[i * 3 + k])) * 255);
   groundData[i * 4 + 3] = Math.round(THREE.MathUtils.clamp(d, 0, 1) * 255);
@@ -772,14 +780,14 @@ for (const obstacle of landmarkColliders) addCollider(obstacle.x, obstacle.z, ob
 const dummy = new THREE.Object3D();
 
 // ── Trees (broadleaf) — density driven by forestDensity ───────────
+// The trees are recorded here and grown later (trees.js). The draws from the
+// seeded generator are exactly those of the original layout, so everything
+// placed after keeps its position; a clumping field then thins the even
+// scatter into copses, lines and lone trees with open ground between.
 const treeCount = 23000;
-const trunkGeo = new THREE.CylinderGeometry(0.15, 0.30, 1, 6);
-const crownGeo = new THREE.IcosahedronGeometry(1, 1);
-const trunkMeshes = barkMats.map(m => new THREE.InstancedMesh(trunkGeo, m, treeCount));
-const crownMeshes = leafMats.map(m => new THREE.InstancedMesh(crownGeo, m, treeCount * 3));
-[...trunkMeshes, ...crownMeshes].forEach(o => scene.add(o));
-
-let tc = [0, 0, 0, 0], cc = [0, 0, 0, 0, 0, 0];
+replayIds(2 + 4 + 6); // trunk and crown geometries and meshes
+const parkTrees = [];
+const copseAt = (cx, cz) => valueNoise(cx / 95 + 17.3, cz / 95 - 4.1) * 0.65 + valueNoise(cx / 31 - 2.7, cz / 31 + 9.9) * 0.35;
 let placed = 0, attempts = 0;
 const maxAttempts = treeCount * 4;
 while (placed < treeCount && attempts < maxAttempts) {
@@ -792,39 +800,24 @@ while (placed < treeCount && attempts < maxAttempts) {
   let h = heightAt(x, z);
   if (h > 150) continue;
   let s = 0.65 + Math.random() * 0.95;
-  // Slightly taller in dense areas
   let th = 6 + Math.random() * 9 + dens * 2;
-  let ti = Math.floor(Math.random() * barkMats.length);
-  addCollider(x, z, 0.75 + s * 0.3, 'tree');
-  // Keep the bare trunk below the crown's upper silhouette. The full tree
-  // height still drives crown placement, but the visible trunk ends inside it.
-  const trunkHeight = th * 0.78;
-  dummy.position.set(x, h + trunkHeight / 2, z);
-  dummy.scale.set(s, trunkHeight, s);
-  dummy.rotation.set(0, Math.random() * 6.28, 0);
-  dummy.updateMatrix();
-  trunkMeshes[ti].setMatrixAt(tc[ti]++, dummy.matrix);
-  const n = 2 + Math.floor(Math.random() * 3);
-  for (let j = 0; j < n; j++) {
-    const a = Math.random() * 6.28;
-    const r = Math.random() * 1.8 * s;
-    const ci = Math.floor(Math.random() * leafMats.length);
-    const cs = (1.8 + Math.random() * 1.7) * s;
-    dummy.position.set(x + Math.cos(a) * r, h + th * 0.76 + (Math.random() - 0.25) * 2.5, z + Math.sin(a) * r);
-    dummy.scale.set(cs, cs * (0.78 + Math.random() * 0.4), cs);
-    dummy.rotation.set(Math.random() * 0.5, Math.random() * 6.28, Math.random() * 0.5);
-    dummy.updateMatrix();
-    crownMeshes[ci].setMatrixAt(cc[ci]++, dummy.matrix);
+  Math.random(); // (bark choice)
+  const keep = hash2(Math.round(x * 3), Math.round(z * 3)) < 0.1 + 0.9 * THREE.MathUtils.smoothstep(copseAt(x, z), 0.42, 0.62);
+  if (keep) {
+    addCollider(x, z, 0.75 + s * 0.3, 'tree');
+    parkTrees.push({ x, z, th, s, dens });
   }
+  Math.random();
+  const n = 2 + Math.floor(Math.random() * 3);
+  for (let j = 0; j < n; j++) for (let k = 0; k < 9; k++) Math.random();
   placed++;
 }
-trunkMeshes.forEach((o, i) => { o.count = tc[i]; o.instanceMatrix.needsUpdate = true; o.castShadow = !isMobile; });
-crownMeshes.forEach((o, i) => { o.count = cc[i]; o.instanceMatrix.needsUpdate = true; o.castShadow = !isMobile; });
 
 // ── Pines — prefer higher / cooler slopes ─────────────────────────
+// Recorded and grown later (trees.js), with the original draws.
 const pineCount = 4800;
-const pineGeo = new THREE.ConeGeometry(1, 1, 6);
-const pineMeshes = pineMats.map(m => new THREE.InstancedMesh(pineGeo, m, pineCount));
+replayIds(1 + 3); // cone geometry and tier meshes
+const parkConifers = [];
 let pc = 0, pa = 0;
 while (pc < pineCount && pa < pineCount * 5) {
   pa++;
@@ -838,24 +831,18 @@ while (pc < pineCount && pa < pineCount * 5) {
   const dens = forestDensity(px, pz);
   if (Math.random() > dens * 0.85 + 0.15) continue;
   const h = 9 + Math.random() * 14;
-  const r = 1.4 + Math.random() * 1.5;
+  Math.random();
   addCollider(px, pz, 0.68, 'tree');
-  for (let tier = 0; tier < 3; tier++) {
-    dummy.position.set(px, base + h * (0.3 + tier * 0.24), pz);
-    const rr = r * (1 - tier * 0.24);
-    dummy.scale.set(rr, h * (0.45 - tier * 0.04), rr);
-    dummy.rotation.y = Math.random() * 6.28;
-    dummy.updateMatrix();
-    pineMeshes[tier].setMatrixAt(pc, dummy.matrix);
-  }
+  for (let tier = 0; tier < 3; tier++) Math.random();
+  parkConifers.push({ x: px, z: pz, h });
   pc++;
 }
-pineMeshes.forEach(o => { o.count = pc; o.instanceMatrix.needsUpdate = true; scene.add(o); });
 
 // ── Shrubs ────────────────────────────────────────────────────────
+// Recorded (original draws kept) and grown later as bushes (trees.js).
 const shrubCount = 18000;
-const shrub = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat(0x45603c), shrubCount);
-let sc = 0;
+replayIds(3); // shrub geometry, material and mesh
+const shrubSites = [];
 for (let i = 0; i < shrubCount; i++) {
   let x = (Math.random() - 0.5) * 10800;
   let z = (Math.random() - 0.5) * 10800;
@@ -863,15 +850,9 @@ for (let i = 0; i < shrubCount; i++) {
   const dens = forestDensity(x, z);
   if (Math.random() > dens * 0.7 + 0.2) continue;
   let s = 0.26 + Math.random() * 1.0;
-  dummy.position.set(x, heightAt(x, z) + s * 0.36, z);
-  dummy.scale.set(s * 1.4, s, s * 1.25);
-  dummy.rotation.y = Math.random() * 6.28;
-  dummy.updateMatrix();
-  shrub.setMatrixAt(sc++, dummy.matrix);
+  Math.random();
+  shrubSites.push({ x, z, s });
 }
-shrub.count = sc;
-shrub.instanceMatrix.needsUpdate = true;
-scene.add(shrub);
 
 // ── Grass & flowers — denser in open / meadow areas ───────────────
 // A small multi-blade tuft reads as grass at close range without multiplying draw calls.
@@ -1071,7 +1052,7 @@ console.info('Wildlife ready', { creatures: wildlife.creatures.length, birds: wi
 // Generation used the analytic height (to keep the seeded layout); now move
 // every placed object by the difference to the visible terrain surface.
 useRenderedHeight = true;
-if (window.__explorer) Object.assign(window.__explorer, { heightAt, meshHeight, renderedHeight, analyticHeight, rivers });
+if (window.__explorer) Object.assign(window.__explorer, { heightAt, meshHeight, renderedHeight, analyticHeight, rivers, standsAt, forestDensity, biomeAt });
 const groundOffset = (gx, gz) => renderedHeight(gx, gz) - analyticHeight(gx, gz);
 scene.traverse(o => {
   if (!o.isInstancedMesh || o.userData.settled) return;
@@ -1140,119 +1121,203 @@ const nearObstacle = (ox, oz, r) => {
   return false;
 };
 const forest = plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle, addCollider, isMobile });
-console.info('Forests planted', { conifers: forest.conifers.trunks.length, broadleaf: forest.broadleaf.trunks.length });
-const coniferTierGeos = [0, 1, 2].map(t => makeConiferTierGeometry(THREE, { seed: 5 + t * 7, whorls: 3 - (t === 2 ? 1 : 0), branches: 11 - t }));
-const needleTexture = makeNeedleTexture(THREE, { seed: 3 });
-const pineFarMats = pineMats.map(m => mat(m.color.getHex(), 0.9));
-const leafFarMats = leafMats.map(m => mat(m.color.getHex(), 0.88));
-const farCrownGeo = new THREE.IcosahedronGeometry(1, 0);
-const pineTrunkGeo = new THREE.CylinderGeometry(0.08, 0.2, 1, 5, 1, true);
-// The original pines: same matrices, needle-card tiers near, cones far.
-const lodPairs = [];
-pineMeshes.forEach((m, t) => {
-  m.geometry = coniferTierGeos[t];
-  const far = new THREE.InstancedMesh(pineGeo, pineFarMats[t], m.count);
-  far.instanceMatrix.array.set(m.instanceMatrix.array.subarray(0, m.count * 16));
-  far.instanceMatrix.needsUpdate = true;
-  scene.add(far);
-  lodPairs.push([m, far]);
-});
-// Trunks for the original pines, derived from their lowest tier.
-{
-  const t0 = pineMeshes[0], a = t0.instanceMatrix.array, list = [];
-  const mm = new THREE.Matrix4(), pp = new THREE.Vector3(), qq = new THREE.Quaternion(), ss = new THREE.Vector3();
-  for (let i = 0; i < t0.count; i++) {
-    mm.fromArray(a, i * 16); mm.decompose(pp, qq, ss);
-    if (ss.y === 0) continue;
-    const h = ss.y / 0.45, base = pp.y - h * 0.3;
-    dummy.position.set(pp.x, base + h * 0.3, pp.z); dummy.scale.set(0.9 + h * 0.02, h * 0.6, 0.9 + h * 0.02); dummy.rotation.set(0, 0, 0);
-    dummy.updateMatrix(); list.push(dummy.matrix.clone());
-  }
-  forest.conifers.trunks.push(...list);
-}
-// The new stands.
-forest.conifers.tiers.forEach((list, t) => {
-  const near = instancedFrom(THREE, coniferTierGeos[t], pineMats[t], list);
-  const far = instancedFrom(THREE, pineGeo, pineFarMats[t], list);
-  scene.add(near, far);
-  lodPairs.push([near, far]);
-});
-const coniferTrunks = instancedFrom(THREE, pineTrunkGeo, barkMats[3], forest.conifers.trunks);
-const broadTrunks = instancedFrom(THREE, trunkGeo, barkMats[1], forest.broadleaf.trunks);
-scene.add(coniferTrunks, broadTrunks);
-// Broadleaf crowns spread over the six leaf colours.
-{
-  const buckets = leafMats.map(() => []);
-  forest.broadleaf.crowns.forEach((m, i) => buckets[(i * 7 + (i >> 3)) % leafMats.length].push(m));
-  buckets.forEach((list, k) => {
-    const near = instancedFrom(THREE, crownGeo, leafMats[k], list);
-    const far = instancedFrom(THREE, farCrownGeo, leafFarMats[k], list);
-    scene.add(near, far);
-    lodPairs.push([near, far]);
-  });
-}
-// The original broadleaf crowns get far blobs too.
-crownMeshes.forEach((m, k) => {
-  const far = new THREE.InstancedMesh(farCrownGeo, leafFarMats[k], m.count);
-  far.instanceMatrix.array.set(m.instanceMatrix.array.subarray(0, m.count * 16));
-  far.instanceMatrix.needsUpdate = true;
-  scene.add(far);
-  lodPairs.push([m, far]);
-});
-for (const [near, far] of lodPairs) {
-  near.castShadow = !isMobile; near.receiveShadow = false;
-  far.castShadow = false;
-  near.userData.drawDistance = TREE_LOD + 40; near.userData.cellSize = 400;
-  far.userData.drawDistance = (isMobile ? 2000 : 3000) * (far.geometry === farCrownGeo ? 0.92 : 1); far.userData.cellSize = 1200;
-}
-coniferTrunks.castShadow = broadTrunks.castShadow = !isMobile;
-coniferTrunks.userData.drawDistance = 700; coniferTrunks.userData.cellSize = 400;
-broadTrunks.userData.drawDistance = 900; broadTrunks.userData.cellSize = 600;
+console.info('Forests planted', { conifers: forest.conifers.trees.length, broadleaf: forest.broadleaf.trees.length });
 
 // ── Render preparation: shading, spatial chunks, atmosphere ───────
 const sunDirUniform = atmosphere.uniforms.uSunDir;
-// Leaf-card canopies replace the smooth blob crowns (same triangle budget).
-const broadleafCards = makeLeafCardGeometry(THREE, { seed: 11 });
-const birchCards = makeLeafCardGeometry(THREE, { seed: 23, stretchY: 1.15, cardSize: 0.55 });
-const broadleafTexture = makeLeafTexture(THREE, { seed: 5 });
-const birchTexture = makeLeafTexture(THREE, { seed: 9, narrow: true, leaves: 85 });
-const [oakLeafMat, oakLeafLightMat, birchLeafMat] = treeAssets.windMaterials;
-scene.traverse(o => {
-  if (!o.isInstancedMesh) return;
-  if (leafMats.includes(o.material) || o.material === oakLeafMat || o.material === oakLeafLightMat) o.geometry = broadleafCards;
-  else if (o.material === birchLeafMat) o.geometry = birchCards;
-});
-[...leafMats, oakLeafMat, oakLeafLightMat].forEach(m => makeLeafCardMaterial(m, broadleafTexture, { antialias: !isMobile }));
-makeLeafCardMaterial(birchLeafMat, birchTexture, { antialias: !isMobile });
-pineMats.forEach(m => makeLeafCardMaterial(m, needleTexture, { antialias: !isMobile }));
-[...leafMats, ...pineMats].forEach(m => addInstanceLod(m, 0, TREE_LOD));
-[...leafFarMats, ...pineFarMats].forEach(m => addInstanceLod(m, TREE_LOD, 1e6));
-leafFarMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.5, translucency: 0.2 }));
-pineFarMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -0.5, aoHigh: 0.45, aoStrength: 0.45, translucency: 0.1 }));
-leafMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.6, translucency: 0.4 }));
-pineMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -0.5, aoHigh: 0.45, aoStrength: 0.5, translucency: 0.15 }));
-treeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.6, translucency: 0.4 }));
+// ── Grown broadleaf trees (trees.js) ─────────────────────────────
+// Every broadleaf site recorded above — the scattered parkland trees, the
+// specimen oaks and birches, the woodland stands — plus an understory of
+// hazel and saplings under the woods and thorn scrub along their edges,
+// grown from a few archetypes per species. Near: wood with every branch
+// (within WOOD_NEAR), else trunk and limbs; leaf cards to TREE_LOD; beyond,
+// soft lobes on a plain trunk taken from the same tree.
+const grown = (() => {
+  const WOOD_NEAR = isMobile ? 90 : 150;
+  const archetypes = {};
+  for (const sp of Object.keys(SPECIES)) archetypes[sp] = Array.from({ length: VARIANTS }, (_, v) => growArchetype(THREE, sp, v));
+  const sea = (gx, gz) => gx > 4900 && renderedHeight(gx, gz) < SEA_LEVEL + 0.1;
+  const gone = (gx, gz) => sea(gx, gz) || (landform.lakeAt(gx, gz) && lakeWaterAt(gx, gz)) || caves.clearZone(gx, gz);
+  const trees = [], veterans = [];
+  // A little below the ground: the root flare reaches 0.3 m further down,
+  // so no foot floats on a slope.
+  const footAt = (fx, fz) => heightAt(fx, fz) - 0.12;
+  const add = (t) => { if (!gone(t.x, t.z)) { t.y = footAt(t.x, t.z); trees.push(t); } };
+  const pick = (u, table) => { for (const [name, w] of table) { if (u < w) return name; u -= w; } return table[table.length - 1][0]; };
+  const heightRange = { bush: [0.9, 2.6], oak: [9, 18], ash: [13, 25], birch: [10, 20], thorn: [4, 8], hazel: [3, 5.5], pine: [11, 27], spruce: [9, 30] };
+  const grow = (x, z, species, u, extra = {}) => {
+    const [lo, hi] = heightRange[species];
+    const h = lo + (hi - lo) * Math.min(1, Math.max(0, u));
+    const k = hash2(Math.round(x * 7.1), Math.round(z * 5.3));
+    add({ x, z, species, variant: Math.floor(k * VARIANTS) % VARIANTS, scale: h / SPECIES[species].H, yaw: k * 97 % 6.283, tint: hash2(Math.round(z * 3.7), Math.round(x * 2.9)), ...extra });
+  };
+  // Parkland: by biome, with now and then a great spreading veteran.
+  for (const t of parkTrees) {
+    const b = biomeAt(t.x, t.z), u = hash2(Math.round(t.x * 13), Math.round(t.z * 11));
+    const table = b === 'heath' || b === 'highlands' ? [['birch', 0.5], ['thorn', 0.3], ['oak', 0.2]]
+      : b === 'wetlands' ? [['birch', 0.4], ['ash', 0.25], ['thorn', 0.2], ['oak', 0.15]]
+      : b === 'pinewood' ? [['birch', 0.55], ['oak', 0.25], ['thorn', 0.2]]
+      : [['oak', 0.45], ['ash', 0.22], ['thorn', 0.22], ['birch', 0.11]];
+    const species = pick(u, table);
+    const size = (t.th - 6) / 11;
+    const veteran = species === 'oak' && hash2(Math.round(t.x), Math.round(t.z)) < 0.07;
+    grow(t.x, t.z, species, veteran ? 1.25 : size, { wide: veteran ? 1.2 : 0.95 + size * 0.1 });
+    if (veteran) veterans.push([t.x, t.z]);
+  }
+  for (const r of treeAssets.records) grow(r.x, r.z, r.species, (r.height - (r.species === 'oak' ? 10 : 12)) / 8);
+  // Woodland stands: taller, narrower, forest-grown; birch and thorn at the margins.
+  for (const t of forest.broadleaf.trees) {
+    const u = hash2(Math.round(t.x * 5), Math.round(t.z * 7));
+    const species = t.p < 0.5 ? pick(u, [['birch', 0.45], ['thorn', 0.25], ['oak', 0.3]]) : pick(u, [['ash', 0.42], ['oak', 0.36], ['birch', 0.22]]);
+    grow(t.x, t.z, species, (t.th - 9) / 8 * 0.8 + 0.2, { wide: species === 'thorn' ? 1 : 0.85 });
+  }
+  // Scattered bushes in the open: low domes of blackthorn and bramble.
+  for (const b of shrubSites) grow(b.x, b.z, 'bush', (b.s - 0.26), { wide: 1.15 + (b.s % 0.3) });
+  // Conifers: Scots pine on the lower and drier ground, spruce up high.
+  const conifer = (t, u0) => {
+    const b = biomeAt(t.x, t.z), u = hash2(Math.round(t.x * 9), Math.round(t.z * 3));
+    const spruce = b === 'highlands' || b === 'alpine' ? u < 0.7 : b === 'pinewood' ? u < 0.42 : u < 0.3;
+    grow(t.x, t.z, spruce ? 'spruce' : 'pine', u0, { wide: 0.9 + u * 0.2 });
+  };
+  for (const t of parkConifers) conifer(t, (t.h - 9) / 14 * 0.8);
+  for (const t of forest.conifers.trees) conifer(t, (t.h - 13) / 17 * 0.7 + 0.3);
+  // Understory and edges: their own generator, so nothing else moves.
+  {
+    let seed = 0x0dd5ee;
+    const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+    const STEP = 7;
+    for (let bx = -5600; bx < 5600; bx += 64) for (let bz = -5600; bz < 5600; bz += 64) {
+      let any = 0;
+      for (const [ox, oz] of [[32, 32], [0, 0], [64, 0], [0, 64], [64, 64]]) any = Math.max(any, standsAt(bx + ox, bz + oz).broadleaf);
+      if (any < 0.05) continue;
+      const local = blockStands(standsAt, bx, bz, 64);
+      for (let gx = bx; gx < bx + 64; gx += STEP) for (let gz = bz; gz < bz + 64; gz += STEP) {
+        const x = gx + random() * STEP, z = gz + random() * STEP, r1 = random(), r2 = random();
+        const p = local(x, z).broadleaf;
+        if (p < 0.05) continue;
+        // Inside: hazel thickets in patches, saplings in the gaps. Edge: thorn and hazel scrub.
+        const edge = 1 - Math.abs(p - 0.3) / 0.3;
+        const thicket = valueNoise(x / 40 + 3.1, z / 40 - 8.7);
+        let species = null, u = r2;
+        if (edge > 0 && r1 < 0.22 * edge) species = r2 < 0.6 ? 'thorn' : 'hazel';
+        else if (p > 0.6 && r1 < 0.3 * THREE.MathUtils.smoothstep(thicket, 0.4, 0.65)) species = 'hazel';
+        else if (p > 0.5 && r1 > 0.965) { species = r2 < 0.5 ? 'ash' : r2 < 0.8 ? 'oak' : 'birch'; u = -0.6 - r2 * 0.3; }
+        if (!species) continue;
+        if (slopeAt(x, z) > 0.6 || nearObstacle(x, z, 1.6)) continue;
+        if (u < 0) {
+          // A sapling: a young tree a few metres tall.
+          const h = 2.5 + (u + 0.9) * 10;
+          const k = hash2(Math.round(x * 7.1), Math.round(z * 5.3));
+          add({ x, z, species, variant: Math.floor(k * VARIANTS) % VARIANTS, scale: h / SPECIES[species].H, wide: 0.8, yaw: k * 97 % 6.283, tint: r2 });
+        } else grow(x, z, species, u);
+        if (species === 'thorn') addCollider(x, z, 0.4, 'tree');
+      }
+    }
+  }
+  // Materials. Wind first, then cards, LOD, shading and season, in that order.
+  const LEAF_NEAR = isMobile ? 100 : 170;
+  const needleTex = makeNeedleTexture(THREE, { seed: 3 });
+  const leafTex = {
+    oak: makeLeafTexture(THREE, { seed: 5 }), ash: makeLeafTexture(THREE, { seed: 13, narrow: true, leaves: 80 }),
+    birch: makeLeafTexture(THREE, { seed: 9, narrow: true, leaves: 85 }), thorn: makeLeafTexture(THREE, { seed: 21, leaves: 95 }),
+    hazel: makeLeafTexture(THREE, { seed: 31, leaves: 55 }), bush: makeLeafTexture(THREE, { seed: 41, leaves: 110 }), pine: makeNeedleTuftTexture(THREE, { seed: 17 }), spruce: needleTex
+  };
+  const leafCol = { oak: 0x4a6340, ash: 0x5a7548, birch: 0x6a8450, thorn: 0x40593a, hazel: 0x55703f, bush: 0x46603a, pine: 0x56704a, spruce: 0x3c5c40 };
+  const barkCol = { oak: 0x6e6052, ash: 0x8e8a80, birch: 0xf2f0ea, hazel: 0x7d6452, pine: 0x9c7a64, spruce: 0x6a5a4e };
+  const CONIFER = { pine: true, spruce: true };
+  const leafMats = {}, leafLiteMats = {}, woodMats = {}, liteMats = {};
+  const smallLod = isMobile ? 160 : 240;
+  for (const sp of Object.keys(SPECIES)) {
+    const H = SPECIES[sp].H, small = sp === 'hazel' || sp === 'bush', end = small ? smallLod : TREE_LOD;
+    for (const [list, lo, hi] of [[leafMats, 0, LEAF_NEAR], [leafLiteMats, LEAF_NEAR, end]]) {
+      const m = addGrownWind(mat(leafCol[sp], 0.86), H, { flutter: !CONIFER[sp] });
+      makeLeafCardMaterial(m, leafTex[sp], { antialias: !isMobile });
+      addInstanceLod(m, lo, hi);
+      if (CONIFER[sp]) addFoliageShading(m, sunDirUniform, { aoLow: H * 0.05, aoHigh: H * 0.9, aoStrength: 0.5, translucency: 0.18 });
+      else addFoliageShading(m, sunDirUniform, { aoLow: H * 0.3, aoHigh: H * 1.0, aoStrength: 0.6, translucency: 0.4 });
+      seasons.apply(m, CONIFER[sp] ? 'conifer' : 'leafCards');
+      list[sp] = m;
+    }
+  }
+  for (const k of Object.keys(barkCol)) {
+    const H = SPECIES[k] ? SPECIES[k].H : 16, tex = makeBarkTexture(THREE, k);
+    const full = addGrownWind(new THREE.MeshStandardMaterial({ color: barkCol[k], map: tex, roughness: 0.97, vertexColors: true }), H);
+    addInstanceLod(full, 0, WOOD_NEAR);
+    const lite = addGrownWind(new THREE.MeshStandardMaterial({ color: barkCol[k], map: tex, roughness: 0.97, vertexColors: true }), H);
+    addInstanceLod(lite, WOOD_NEAR, k === 'hazel' ? smallLod : TREE_LOD);
+    woodMats[k] = full; liteMats[k] = lite;
+  }
+  const farLeafMat = mat(0x506a42, 0.9);
+  addInstanceLod(farLeafMat, TREE_LOD, 1e6);
+  addFoliageShading(farLeafMat, sunDirUniform, { aoLow: -1, aoHigh: 0.9, aoStrength: 0.5, translucency: 0.2 });
+  seasons.apply(farLeafMat, 'leafFar');
+  const farConeMat = mat(0x3e5c42, 0.9);
+  addInstanceLod(farConeMat, TREE_LOD, 1e6);
+  addFoliageShading(farConeMat, sunDirUniform, { aoLow: -0.5, aoHigh: 0.45, aoStrength: 0.45, translucency: 0.1 });
+  seasons.apply(farConeMat, 'conifer');
+  const farTrunkMat = mat(0x4e4236, 0.98);
+  addInstanceLod(farTrunkMat, TREE_LOD, 1e6);
+  // Hazel is understory: it has no far version.
+  const built = instanceTrees(THREE, trees, archetypes, {
+    woodMats, liteMats, leafMats, leafLiteMats, farLeafMat, farConeMat, farTrunkMat,
+    lobeGeo: new THREE.IcosahedronGeometry(1, 0), coneGeo: new THREE.ConeGeometry(1, 1, 7, 1, true),
+    trunkGeo: new THREE.CylinderGeometry(0.55, 1, 1, 5, 1, true),
+    farFilter: t => t.species !== 'hazel' && t.species !== 'bush' && t.scale > 0.3
+  });
+  const far = built.far;
+  for (const m of built.wood) { m.castShadow = false; m.receiveShadow = true; m.userData.drawDistance = WOOD_NEAR + 40; m.userData.cellSize = 200; }
+  for (const m of built.lite) { m.castShadow = !isMobile; m.receiveShadow = true; m.userData.drawDistance = TREE_LOD + 40; m.userData.cellSize = 400; }
+  // (The shadow pass ignores the LOD, so only one version of each casts.)
+  for (const m of built.leaves) { m.castShadow = false; m.receiveShadow = false; m.userData.drawDistance = LEAF_NEAR + 40; m.userData.cellSize = 200; }
+  for (const m of built.leavesLite) { m.castShadow = !isMobile; m.receiveShadow = false; m.userData.drawDistance = TREE_LOD + 40; m.userData.cellSize = 400; }
+  for (const m of far) { m.castShadow = false; m.userData.drawDistance = m.material === farTrunkMat ? 1100 : (isMobile ? 2000 : 3000); m.userData.cellSize = 1200; }
+  scene.add(...built.wood, ...built.lite, ...built.leaves, ...built.leavesLite, ...far);
+  const count = {};
+  for (const t of trees) count[t.species] = (count[t.species] || 0) + 1;
+  console.info('Trees grown', count);
+  return { trees, veterans, gone, leafMats: Object.keys(SPECIES).filter(k => !CONIFER[k]).flatMap(k => [leafMats[k], leafLiteMats[k]]), count };
+})();
+
+// Under the trees: bracken, bluebells, dead wood (woodfloor.js).
+const woodFloor = createWoodFloor(THREE, { scene, standsAt, heightAt, slopeAt, nearObstacle, addCollider, isMobile, barkTexture: makeBarkTexture(THREE, 'oak'), gone: grown.gone });
+console.info('Woodland floor', woodFloor.counts);
+addFoliageShading(woodFloor.frondMat, sunDirUniform, { aoLow: 0, aoHigh: 0.9, aoStrength: 0.55, translucency: 0.35 });
+seasons.apply(woodFloor.frondMat, 'plant');
 grassMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: 0, aoHigh: 0.6, aoStrength: 0.62, tipTint: [1.18, 1.12, 0.84], translucency: 0.45, jitter: 0.2 }));
-addFoliageShading(shrub.material, sunDirUniform, { aoLow: -1, aoHigh: 0.8, aoStrength: 0.55, translucency: 0.25 });
 biomeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: 0, aoHigh: 1.2, aoStrength: 0.5, tipTint: [1.12, 1.08, 0.88], translucency: 0.35 }));
 // Seasons on top of the foliage shading. Bare winter woods stop casting
 // canopy shadows (the shadow pass does not see dropped leaf cards).
 let seasonTimer = 0, deciduousMeshes = null, canopyShadows = true;
+// The journal notices the trees and the woodland floor, once each (some
+// once a year), only when you are standing among them.
+let natureTimer = 0;
+function natureNotes(dt, px, pz) {
+  if ((natureTimer -= dt) > 0 || !journal) return;
+  natureTimer = 1.5;
+  const year = new Date().getFullYear(), st = standsAt(px, pz), sz = seasons.state;
+  for (const [vx, vz] of grown.veterans) {
+    if (Math.abs(vx - px) < 14 && Math.abs(vz - pz) < 14) {
+      journal.record('tree:veteran', 'wildlife', 'An old oak', 'An oak far older than the trees around it, standing alone in the grass: a short, hollowing trunk wider than I could reach around, and limbs that have spread out sideways rather than up. Hundreds of years old, from a time when this was open ground.', vx, vz);
+      break;
+    }
+  }
+  if (woodFloor.bloom.value > 0.4 && woodFloor.bellAt(px, pz)) journal.record('bluebells:' + year, 'wildlife', 'Bluebells', 'The floor of the wood has gone blue: bluebells, thousands of them, before the canopy closes over and shades them out. The scent is faint and sweet and everywhere at once.', px, pz);
+  if (st.conifer > 0.8 && biomeAt(px, pz) === 'pinewood') journal.record('tree:pinewood', 'wildlife', 'The pinewood', 'Scots pines: tall straight stems, grey and plated low down and turning flaky orange higher up, with their crowns all held at the top. Underfoot, needles and bracken, and the air smells of resin.', px, pz);
+  if (st.broadleaf > 0.6 && sz.leafFall > 0.25 && sz.leafFall < 0.9) journal.record('leaffall:' + year, 'wildlife', 'Leaf fall', 'Leaves coming down all through the wood, turning as they fall. The oaks hold theirs longest; the birches are already thin and gold.', px, pz);
+}
 function updateSeasons(dt) {
   if ((seasonTimer -= dt) > 0) return;
   seasonTimer = 30;
   seasons.update(new Date());
+  woodFloor.update(seasons.state);
   if (!deciduousMeshes) { deciduousMeshes = []; scene.traverse(o => { if (o.isInstancedMesh && deciduousLeafMats.includes(o.material) && o.castShadow) deciduousMeshes.push(o); }); }
   const want = seasons.state.leafFall < 0.6;
   if (want !== canopyShadows) { canopyShadows = want; deciduousMeshes.forEach(m => { m.castShadow = want; }); }
 }
 // Seasons on top of the foliage shading.
-const deciduousLeafMats = [...leafMats, ...treeAssets.windMaterials];
-deciduousLeafMats.forEach(m => seasons.apply(m, 'leafCards'));
-leafFarMats.forEach(m => seasons.apply(m, 'leafFar'));
-[...pineMats, ...pineFarMats].forEach(m => seasons.apply(m, 'conifer'));
+const deciduousLeafMats = grown.leafMats;
 grassMats.forEach(m => seasons.apply(m, 'grass'));
-[shrub.material, ...biomeAssets.windMaterials].forEach(m => seasons.apply(m, 'plant'));
+biomeAssets.windMaterials.forEach(m => seasons.apply(m, 'plant'));
 
 // The people who were here before: ruins, waystones, an orchard gone wild,
 // and twelve things they left behind (ruins.js).
@@ -1265,7 +1330,6 @@ const ruins = createRuins(THREE, {
 // Small props only need drawing nearby; grass uses small cells so its cut-off is tight.
 grassMeshes.forEach(m => { m.userData.drawDistance = isMobile ? 220 : 340; m.userData.cellSize = 260; });
 flowerMeshes.forEach(m => { m.userData.drawDistance = isMobile ? 180 : 280; m.userData.cellSize = 400; });
-shrub.userData.drawDistance = isMobile ? 900 : 1500;
 rock.userData.drawDistance = isMobile ? 1200 : 2200;
 const distanceChunks = chunkInstancedMeshes(THREE, scene, { cellSize: 1400 });
 // Soft ground that takes footprints: mud by rivers and lakes, and wetlands.
@@ -1302,7 +1366,7 @@ let vy = 0, onGround = true, locked = false;
 let audioTreeTimer = 0, audioTrees = 0.3;
 const _rainLight = new THREE.Color(), _rainTmp = new THREE.Color();
 if (window.__explorer) Object.assign(window.__explorer, {
-  wildlife, weather, audioSystem,
+  wildlife, weather, audioSystem, woodFloor, grown, seasons,
   teleport(nx, nz, nyaw = yaw, npitch = pitch) { caves.exit(); x = nx; z = nz; yaw = nyaw; pitch = npitch; bodyY = heightAt(x, z) + 1.72; vy = 0; },
   // Put yourself s metres inside cave id (0–4), facing in.
   enterCave(id, s = 20, look = null) { const [cx, cz, , h] = caves.pointAt(id, s); x = cx; z = cz; yaw = look ?? -h - Math.PI / 2; pitch = 0; bodyY = caves.enter(id, x, z) + 1.72; vy = 0; },
@@ -1887,6 +1951,7 @@ function animate() {
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed, date: localNow, seasonDay: seasons.state.day, sunElevation: atmo.sunElevation, audio: audioSystem, journal });
   tracks.update(dt, { player: { x, z }, camera, date: localNow, journal, snowLine: seasons.state.snowLine, wetness: wx.wetness });
   journal.update(dt, { camera, player: { x, z }, wildlife, anomalies, nightlife, torchOn });
+  natureNotes(dt, x, z);
   ruins.update(dt, { camera, player: { x, z }, date: localNow, atmo, journal, anomalies, torchOn, debugEvent: window.__explorer && window.__explorer.ruinsEvent });
   // Caves: a word about the dark, and the deep chamber in the journal.
   if (caves.inCave) {
@@ -1912,7 +1977,7 @@ function animate() {
   grassField.update(elapsed, camera.position);
   updateFoliageWind(elapsed);
   updateSeasons(dt);
-  updateTreeWind(elapsed, treeAssets.windMaterials);
+  updateGrownWind(elapsed);
   updateBiomeWind(elapsed, biomeAssets.windMaterials);
   for (const m of grassMats) if (m.userData.grassShader) m.userData.grassShader.uniforms.uGrassTime.value = elapsed;
 

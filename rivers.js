@@ -239,7 +239,7 @@ function finishRivers(courses, base, o) {
       x: new Float32Array(N), z: new Float32Array(N), tx: new Float32Array(N), tz: new Float32Array(N),
       s: new Float32Array(N), w: new Float32Array(N), level: new Float32Array(N), depth: new Float32Array(N),
       curv: new Float32Array(N), rapid: new Float32Array(N), speed: new Float32Array(N),
-      canyon: new Float32Array(N * 2), marsh: new Float32Array(N), bankH: new Float32Array(N * 2)
+      canyon: new Float32Array(N * 2), marsh: new Float32Array(N), bankH: new Float32Array(N * 2), plain: new Float32Array(N)
     };
     for (let i = 0; i < N; i++) {
       S.x[i] = line[i][0]; S.z[i] = line[i][1]; S.s[i] = i * DS;
@@ -279,6 +279,9 @@ function finishRivers(courses, base, o) {
       const hw = S.w[i] / 2, px = -S.tz[i], pz = S.tx[i];
       let m = Infinity;
       for (const u of [-1, -0.5, 0, 0.5, 1]) m = Math.min(m, o.height(S.x[i] + px * hw * u, S.z[i] + pz * hw * u));
+      // ...and the land just beyond both banks: a stream along a spur or a
+      // hillside cuts down into it rather than running on built-up banks.
+      for (const sd of [-1, 1]) for (const e of [5, 10, 18, 28]) m = Math.min(m, o.height(S.x[i] + px * sd * (hw + e), S.z[i] + pz * sd * (hw + e)) + 0.3);
       target[i] = m - (spec.depth > 1.5 ? 1.0 : 0.6);
     }
     if (spec.fromLake && o.lakes) {
@@ -299,7 +302,9 @@ function finishRivers(courses, base, o) {
     return L;
   };
   // The main river first; each tributary then ends at the level of the point
-  // it joins (rising to meet it if it had cut lower).
+  // it joins. Where its own course runs lower than that, it still falls
+  // gently all the way to the junction (never flat, never uphill); the low
+  // ground around it is filled into a valley floor below (see plain).
   const main = rivers[0];
   main.S.level.set(levelOf(main));
   // It meets the sea at sea level.
@@ -307,7 +312,7 @@ function finishRivers(courses, base, o) {
   for (const r of rivers.slice(1)) {
     const L = levelOf(r);
     const joinLevel = main.S.level[r.join];
-    for (let i = 0; i < r.N; i++) L[i] = Math.max(L[i], joinLevel);
+    for (let i = 0; i < r.N; i++) L[i] = Math.max(L[i], joinLevel + (r.N - 1 - i) * 0.0003 * DS);
     r.S.level.set(L);
   }
 
@@ -340,6 +345,29 @@ function finishRivers(courses, base, o) {
         S.canyon[i * 2 + k] = smooth(11, 22, rs[i]);
         S.bankH[i * 2 + k] = clamp(0.35 + 0.22 * rs[i], 0.45, 2.4);
       }
+    }
+    // Valley floor: where the land on *both* sides lies below the water (a
+    // basin the river crosses), the river would long since have filled it
+    // with silt. Record how wide a flat floor to lay down, wider the deeper
+    // the basin. (A stream along a hillside, low on one side only, keeps its
+    // notch in the slope.)
+    {
+      const def = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        const px = -S.tz[i], pz = S.tx[i], hw = S.w[i] / 2;
+        let d = Infinity;
+        for (const sd of [-1, 1]) {
+          let side = -Infinity;
+          for (const e of [8, 20, 40, 70]) side = Math.max(side, S.level[i] + 0.5 - o.height(S.x[i] + px * sd * (hw + e), S.z[i] + pz * sd * (hw + e)));
+          d = Math.min(d, side);
+        }
+        def[i] = Math.max(0, d);
+      }
+      // Spread along the river so the floor is continuous.
+      const grown = new Float32Array(N);
+      for (let i = 0; i < N; i++) { let m = 0; for (let k = Math.max(0, i - 25); k <= Math.min(N - 1, i + 25); k++) m = Math.max(m, def[k]); grown[i] = m; }
+      const sm = smoothArray(grown, 20);
+      for (let i = 0; i < N; i++) S.plain[i] = sm[i] > 0.3 ? clamp(25 + sm[i] * 16, 0, 160) : sm[i] / 0.3 * 25;
     }
     S.marsh.set(smoothArray(S.marsh, 25));
     S.rapid.set(smoothArray(S.rapid, 3));
@@ -508,6 +536,14 @@ function finishRivers(courses, base, o) {
     // (A polynomial smooth minimum: continuous where the land meets the cut.)
     { const k = 1.2 + 3 * canyon, diff = Math.abs(out - P); out = Math.min(out, P) - (diff < k ? (k - diff) * (k - diff) / (4 * k) : 0); }
     if (e < 6) out = Math.max(out, P - (e > 3 ? (e - 3) * 0.8 : 0));
+    // A valley floor of silt across a basin, just above the water, rising to
+    // the bank near the edge and easing down to the old land at its margin.
+    const fp = lerpS(S.plain, h);
+    if (fp > 1 && e < fp) {
+      const floor = Math.min(level + 0.5 + e * 0.004, P);
+      const w = 1 - smooth(fp * 0.45, fp, e);
+      if (floor > out) out += (floor - out) * w;
+    }
     return out;
   }
   function carve(x, z, ground) {

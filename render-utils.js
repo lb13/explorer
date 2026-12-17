@@ -14,7 +14,6 @@ export function chunkInstancedMeshes(THREE, scene, { cellSize = 1400, minCount =
   const sources = [];
   scene.traverse(o => { if (o.isInstancedMesh && o.count >= minCount && !o.userData.noChunk) sources.push(o); });
   const chunks = [];
-  const m = new THREE.Matrix4();
   for (const src of sources) {
     const buckets = new Map();
     const cell = src.userData.cellSize || cellSize;
@@ -29,13 +28,18 @@ export function chunkInstancedMeshes(THREE, scene, { cellSize = 1400, minCount =
     const parent = src.parent;
     for (const list of buckets.values()) {
       const chunk = new THREE.InstancedMesh(src.geometry, src.material, list.length);
+      // Straight array copies (no per-instance objects: there can be a
+      // great many instances).
+      const dst = chunk.instanceMatrix.array;
       for (let j = 0; j < list.length; j++) {
-        m.fromArray(arr, list[j] * 16);
-        chunk.setMatrixAt(j, m);
-        if (src.instanceColor) {
-          const c = new THREE.Color().fromArray(src.instanceColor.array, list[j] * 3);
-          chunk.setColorAt(j, c);
-        }
+        const o = list[j] * 16;
+        for (let k = 0; k < 16; k++) dst[j * 16 + k] = arr[o + k];
+      }
+      if (src.instanceColor) {
+        const sc = src.instanceColor.array;
+        chunk.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(list.length * 3), 3);
+        const dc = chunk.instanceColor.array;
+        for (let j = 0; j < list.length; j++) { const o = list[j] * 3; dc[j * 3] = sc[o]; dc[j * 3 + 1] = sc[o + 1]; dc[j * 3 + 2] = sc[o + 2]; }
       }
       chunk.castShadow = src.castShadow;
       chunk.receiveShadow = src.receiveShadow;
@@ -61,7 +65,7 @@ export function updateChunkVisibility(chunks, cameraPosition) {
     const s = c.boundingSphere;
     const dx = s.center.x - cameraPosition.x, dz = s.center.z - cameraPosition.z;
     const limit = c.userData.drawDistance + s.radius;
-    c.visible = dx * dx + dz * dz < limit * limit;
+    c.visible = !c.userData.off && dx * dx + dz * dz < limit * limit;
   }
 }
 

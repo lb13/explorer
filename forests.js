@@ -11,9 +11,9 @@
 // terrain colour/grass bake, so forest floors turn to needle and leaf litter
 // exactly where trees stand.
 //
-// Level of detail is per tree, in the vertex shader: the near version (needle
-// or leaf cards) collapses beyond LOD_DISTANCE and the far version (plain
-// cones / blobs) collapses inside it, so a tree is only ever drawn once.
+// The trees themselves are grown by trees.js from the sites recorded here.
+// addInstanceLod (per-instance level of detail in the vertex shader) is
+// shared with it.
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -114,58 +114,6 @@ export function makeNeedleTexture(THREE, { seed = 3, size = 256 } = {}) {
 // y = +0.5, base radius 1 at y = -0.5, so existing cone matrices fit it.
 // Built from drooping branch cards in whorls, each rolled a little so the
 // tier reads from the side as well as from above.
-export function makeConiferTierGeometry(THREE, { seed = 5, whorls = 3, branches = 8 } = {}) {
-  const random = rng(seed);
-  const pos = [], nor = [], uv = [], idx = [];
-  const P = new THREE.Vector3(), A = new THREE.Vector3(), B = new THREE.Vector3(), side = new THREE.Vector3();
-  const along = new THREE.Vector3(), N = new THREE.Vector3(), q = new THREE.Quaternion();
-  const addCard = (start, end, width, roll) => {
-    along.subVectors(end, start).normalize();
-    side.set(-along.z, 0, along.x).normalize();
-    q.setFromAxisAngle(along, roll);
-    side.applyQuaternion(q);
-    const base = pos.length / 3;
-    const corners = [[start, -1, 0, 0], [end, -1, 1, 0], [end, 1, 1, 1], [start, 1, 0, 1]];
-    for (const [pt, s, u, v] of corners) {
-      P.copy(pt).addScaledVector(side, s * width * (u ? 1 : 0.45));
-      pos.push(P.x, P.y, P.z);
-      // Cone normal: outward and up, so the tier shades like a soft cone.
-      N.set(P.x, 0, P.z);
-      if (N.lengthSq() < 1e-6) N.set(0, 1, 0); else N.normalize();
-      N.y = 0.75; N.normalize();
-      nor.push(N.x, N.y, N.z);
-      uv.push(u, v);
-    }
-    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  };
-  for (let w = 0; w < whorls; w++) {
-    const y = -0.46 + w * (0.62 / whorls) + random() * 0.04;
-    const radius = (0.5 - y) * 0.98;
-    const count = Math.max(4, branches - w * 2);
-    const offset = random() * Math.PI * 2;
-    for (let b = 0; b < count; b++) {
-      const a = offset + (b / count) * Math.PI * 2 + (random() - 0.5) * 0.4;
-      const r = radius * (0.85 + random() * 0.2);
-      A.set(Math.cos(a) * 0.04, y + 0.14, Math.sin(a) * 0.04);
-      B.set(Math.cos(a) * r, y - 0.08 - random() * 0.08, Math.sin(a) * r);
-      addCard(A, B, 0.2 + r * 0.22, (random() - 0.5) * 1.6);
-    }
-  }
-  // Tip: two crossed upright sprays.
-  for (let k = 0; k < 2; k++) {
-    const a = k * Math.PI / 2;
-    A.set(0, 0.05, 0); B.set(Math.cos(a) * 0.02, 0.52, Math.sin(a) * 0.02);
-    addCard(A, B, 0.16, a);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  g.setIndex(idx);
-  g.computeBoundingSphere();
-  return g;
-}
-
 // Per-instance distance LOD: instances outside [near, far) metres from the
 // camera are moved outside the clip volume (no fragments). Chains with other
 // onBeforeCompile patches. Not applied in the shadow pass, so only meshes
@@ -193,16 +141,14 @@ export function addInstanceLod(material, near, far) {
 // ── Placement ─────────────────────────────────────────────────────
 
 /**
- * Plant forest stands. Returns matrices for conifers (three tiers each, the
- * same layout as the original pines, plus a trunk) and broadleaf trees
- * (trunk plus 2–4 crowns).
+ * Plant forest stands. Returns the sites of conifers { x, z, h, p } and
+ * broadleaf trees { x, z, s, th, p } (p: stand density there); the draws
+ * of the original layout are kept, so the sites have not moved.
  */
 export function plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle, addCollider, isMobile }) {
   const random = rng(0xf0e57);
-  const conifers = { tiers: [[], [], []], trunks: [] };
-  const broadleaf = { trunks: [], crowns: [] };
-  const dummy = new THREE.Object3D();
-  const push = (list) => { dummy.updateMatrix(); list.push(dummy.matrix.clone()); };
+  const conifers = { trees: [] };
+  const broadleaf = { trees: [] };
   // Same forest on every device: placement must not depend on it.
   const spacingC = 12.5;
   const spacingB = 15;
@@ -227,37 +173,19 @@ export function plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle,
             if (y > 160 + random() * 40) continue;
             if (slopeAt(x, z) > 0.55 || nearObstacle(x, z, 3.5)) continue;
             if (kind === 'conifer') {
+              // Recorded and grown later (trees.js); the draws are kept.
               const h = 13 + random() * 13 + p * 4;
-              const r = h * (0.13 + random() * 0.05);
-              const spin = random() * 6.28;
-              for (let tier = 0; tier < 3; tier++) {
-                const rr = r * (1 - tier * 0.24);
-                dummy.position.set(x, y + h * (0.3 + tier * 0.24), z);
-                dummy.scale.set(rr, h * (0.45 - tier * 0.04), rr);
-                dummy.rotation.set(0, spin + tier * 1.3, 0);
-                push(conifers.tiers[tier]);
-              }
-              dummy.position.set(x, y + h * 0.3, z);
-              dummy.scale.set(0.9 + h * 0.02, h * 0.6, 0.9 + h * 0.02);
-              dummy.rotation.set(0, 0, 0);
-              push(conifers.trunks);
+              random(); random();
+              conifers.trees.push({ x, z, h, p });
               addCollider(x, z, 0.55, 'tree');
             } else {
+              // Recorded and grown later (trees.js); the draws are kept.
               const s = 0.75 + random() * 0.8;
               const th = 9 + random() * 8;
-              const trunkHeight = th * 0.78;
-              dummy.position.set(x, y + trunkHeight / 2, z);
-              dummy.scale.set(s, trunkHeight, s);
-              dummy.rotation.set(0, random() * 6.28, 0);
-              push(broadleaf.trunks);
+              random();
               const n = 2 + Math.floor(random() * 3);
-              for (let j = 0; j < n; j++) {
-                const a = random() * 6.28, rr = random() * 1.8 * s, cs = (2 + random() * 1.8) * s;
-                dummy.position.set(x + Math.cos(a) * rr, y + th * 0.76 + (random() - 0.25) * 2.5, z + Math.sin(a) * rr);
-                dummy.scale.set(cs, cs * (0.78 + random() * 0.4), cs);
-                dummy.rotation.set(random() * 0.5, random() * 6.28, random() * 0.5);
-                push(broadleaf.crowns);
-              }
+              for (let j = 0; j < n; j++) for (let k = 0; k < 8; k++) random();
+              broadleaf.trees.push({ x, z, s, th, p });
               addCollider(x, z, 0.7 + s * 0.3, 'tree');
             }
           }
@@ -266,13 +194,4 @@ export function plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle,
     }
   }
   return { conifers, broadleaf };
-}
-
-// Build an InstancedMesh from a list of matrices.
-export function instancedFrom(THREE, geometry, material, matrices) {
-  const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, matrices.length));
-  matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
-  mesh.count = matrices.length;
-  mesh.instanceMatrix.needsUpdate = true;
-  return mesh;
 }
