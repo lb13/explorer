@@ -101,6 +101,7 @@ import { createLandform } from './landform.js';
 import { createRivers } from './rivers.js';
 import { makeWaterNormalTexture, createRiverWater, createStillWater } from './water.js';
 import { createAnomalies } from './anomalies.js';
+import { createShoggoth } from './shoggoth.js';
 import { createSurvival } from './survival.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -1885,6 +1886,10 @@ function animate() {
     cave: caves.inCave ? { id: caves.state.cave.id, s: caves.state.s, length: caves.state.cave.length } : null,
     player: { x, z, vx: moveVX, vz: moveVZ, speed: groundSpeed }
   });
+  shoggoth.update(dt, {
+    camera, now: localNow, elapsed, daylight, night: atmo.night, moon: atmo.moonIllumination,
+    player: { x, z }, yaw, audio: audioSystem, journal, inCave: caves.inCave
+  });
   // The river is heard further off where it is wide, and white water carries.
   const nearBank = rivers.bankAt(x, z);
   const riverLoud = nearBank ? Math.min(1, 0.5 + 0.5 * nearBank.width / 26 + 0.6 * nearBank.rapid) : 0;
@@ -1912,7 +1917,7 @@ function animate() {
     river: riverProximity, rapids: rapidsNear, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 220, 0, 1),
     rain: wx.rain, wind: wx.wind, fire: survivalState.fireSound,
-    lake: audioLake, wetland: audioWetland, cave: caveEnclosure,
+    lake: audioLake, wetland: audioWetland, cave: caveEnclosure, hush: shoggoth.hush,
     season: [0.05, 0.1, 0.35, 0.7, 1, 1, 1, 0.9, 0.6, 0.3, 0.1, 0.05][Math.min(11, Math.floor(seasons.state.day / 30.5))]
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
@@ -1926,12 +1931,12 @@ function animate() {
   const bob = Math.abs(Math.sin(stridePhase)) * 0.055 * bobWeight - 0.02 * bobWeight;
   const sway = Math.sin(stridePhase) * 0.02 * bobWeight;
   landingDip *= Math.exp(-dt * 7);
-  camera.position.set(x + Math.cos(yaw) * sway, bodyY + bob - landingDip, z - Math.sin(yaw) * sway);
+  camera.position.set(x + Math.cos(yaw) * sway, bodyY + bob - landingDip + shoggoth.shake.y, z - Math.sin(yaw) * sway);
 
   camera.rotation.order = 'YXZ';
   // Shivering when very cold: a small, fast tremor.
   const shiver = survivalState.shiver * 0.0035;
-  camera.rotation.set(pitch + Math.sin(elapsed * 31) * shiver, yaw + Math.sin(elapsed * 27 + 1) * shiver, Math.sin(stridePhase) * 0.004 * bobWeight);
+  camera.rotation.set(pitch + Math.sin(elapsed * 31) * shiver + shoggoth.shake.pitch, yaw + Math.sin(elapsed * 27 + 1) * shiver + shoggoth.shake.yaw, Math.sin(stridePhase) * 0.004 * bobWeight);
   const targetFov = BASE_FOV + (sprinting && moving ? 5 : 0);
   if (Math.abs(camera.fov - targetFov) > 0.01) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4);
@@ -2011,6 +2016,11 @@ function animate() {
   // The map covers the whole screen, so there is nothing to draw behind it.
   if (!fieldMap.isOpen) renderer.render(scene, camera);
 }
+
+// The Shoggoth (shoggoth.js). Made last, so it takes nothing from the world's
+// seeded random sequence; where it is follows from the clock alone.
+const shoggoth = createShoggoth(THREE, { scene, heightAt, analyticHeight, isMobile, latitude: 47 });
+if (window.__explorer) window.__explorer.shoggoth = shoggoth;
 
 animate();
 
