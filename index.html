@@ -1144,7 +1144,6 @@ if (window.__explorer) Object.assign(window.__explorer, {
   wildlife, weather, audioSystem,
   teleport(nx, nz, nyaw = yaw, npitch = pitch) { x = nx; z = nz; yaw = nyaw; pitch = npitch; bodyY = heightAt(x, z) + 1.72; vy = 0; }
 });
-let footstepThisFrame = false;
 let moveVX = 0, moveVZ = 0, stridePhase = 0, bobWeight = 0, landingDip = 0;
 const keys = {};
 let stamina = 1, sprinting = false;
@@ -1477,9 +1476,8 @@ function animate() {
   if (onGround && bodyY > floor && bodyY - floor < 0.35 && vy <= 0) bodyY = floor;
   // ?debug: window.__explorer.flyHeight = metres holds the camera above the ground.
   if (window.__explorer && window.__explorer.flyHeight) { bodyY = floor + window.__explorer.flyHeight; vy = 0; }
-  let landedSpeed = 0;
   if (bodyY < floor) {
-    if (!onGround && vy < -4) { landingDip = Math.min(0.22, -vy * 0.022); landedSpeed = -vy; }
+    if (!onGround && vy < -4) landingDip = Math.min(0.22, -vy * 0.022);
     bodyY = floor; vy = 0; onGround = true;
   } else if (bodyY > floor + 0.35) {
     onGround = false;
@@ -1489,13 +1487,7 @@ function animate() {
   const riverDistance = Math.abs(x - riverX(z));
   const riverProximity = 1 - THREE.MathUtils.smoothstep(riverDistance, 18, 190);
   const coastProximity = THREE.MathUtils.smoothstep(x, 4650, 5550);
-  const nearWater = Math.max(riverProximity, coastProximity);
   const currentHeight = heightAt(x, z);
-  const currentBiome = biomeAt(x, z);
-  let footstepSurface = 'grass';
-  if (riverDistance < 17 || currentHeight < SEA_LEVEL + 0.15) footstepSurface = 'water';
-  else if (x > 4650) footstepSurface = 'sand';
-  else if (currentBiome === 'alpine' || currentBiome === 'highlands' || currentHeight > 28) footstepSurface = 'rock';
   audioTreeTimer -= dt;
   if (audioTreeTimer <= 0) {
     audioTreeTimer = 0.5;
@@ -1507,7 +1499,6 @@ function animate() {
       : atmo.phaseName === 'MORNING' ? THREE.MathUtils.clamp(1 - (atmo.sunElevation - 0.14) / 0.25, 0, 1) : 0,
     river: riverProximity, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 65, 0, 1),
-    moving, sprinting, surface: footstepSurface, groundSpeed, landed: landedSpeed, step: footstepThisFrame && moving,
     rain: wx.rain, wind: wx.wind
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
@@ -1515,9 +1506,7 @@ function animate() {
   // Step cadence: about two steps a second walking and three running,
   // whatever the (game-scaled) speed. Each half cycle of the bob is a step.
   const stepsPerSecond = groundSpeed > 0.4 ? 1.55 + Math.min(1, groundSpeed / 11.5) * 1.35 : 0;
-  const prevStep = Math.floor(stridePhase / Math.PI);
   stridePhase += stepsPerSecond * Math.PI * dt;
-  footstepThisFrame = Math.floor(stridePhase / Math.PI) > prevStep && onGround;
   const bobAmount = moving ? THREE.MathUtils.clamp(groundSpeed / 11.5, 0, 1) : 0;
   bobWeight += (bobAmount - bobWeight) * Math.min(1, dt * 6);
   const bob = Math.abs(Math.sin(stridePhase)) * 0.055 * bobWeight - 0.02 * bobWeight;
