@@ -20,11 +20,12 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 - Water that reflects the sky and glints in the sun
 - Wildlife that lives around you: deer herds, foxes, hares and birds graze, look up as you approach and bolt if you get close (sooner if you run)
 - Smoothed walking with momentum, slope and wading resistance, stride-matched head-bob and landing dip
-- Procedural soundscape: rain and dripping leaves, gusting wind, leaves, river and surf, birdsong with a dawn chorus, crickets and owls at night
+- Procedural soundscape: rain and dripping leaves, gusting wind, leaves, river and surf, birdsong with a dawn chorus, crickets and owls at night; small waves on lake shores, frogs in wet places on warm evenings, and now and then a diver's wail across a lake at dusk
 - A satchel (I / BAG): gather firewood beneath trees and stumps and stones from boulders, rocks, scree, pebbles, riverbanks, lake shores and the beach (E, or the GATHER button on touch). Each spot gives a few handfuls, then needs time to recover
 - Campfires (C, or from the satchel; 4 firewood and 3 stones): a stone ring with flames, embers, smoke, flickering firelight and a soft roar. They burn on the real clock (40 minutes, plus 12 per extra piece of firewood, up to 3 hours), can be fed or relit with E, and are still there after a refresh
 - Warmth: cooled by night, rain, wind, high ground and wading, restored by daylight or a fire. When cold, frost creeps into the edges of the view, stamina recovers more slowly and you start to shiver (it never kills you)
 - A full-screen field map (M / MAP) drawn from the real terrain, with hill shading, contours, rivers, forests and a 1 km grid. Drag to pan, scroll or pinch to zoom, long-press to drop a labelled pin, tap a pin to rename or delete it. Pins are saved and also show on the compass
+- Fireflies over marshes, lake margins and riverbanks on still summer nights, and shooting stars on clear nights, far more often around the real dates of the big meteor showers (Quadrantids, Eta Aquariids, Perseids, Orionids, Geminids)
 - Things that shouldn't be there. Very rarely, on a clear night, fast self-luminous lights cross the sky, darting, hovering and zig-zagging; once in a long while one passes low enough to see its shape. And sometimes, far off, a thin grey figure stands watching. Emloids are curious, not hostile: they drift towards your fires and the places you go, keep their distance, and turn and run if you come close. At night you only see one if your torch happens to catch it. Both keep moving while unseen, and their positions are saved
 - Stamina-based sprinting, compass, time-of-day HUD, torch
 - The pause screen shows the build (deploy) time, read from the page's `Last-Modified` header
@@ -45,6 +46,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 | `tree-assets.js`, `biome-assets.js`, `environment-assets.js` | Instanced vegetation and props |
 | `wildlife.js` | Animal herds placed around the player, behaviour and merged low-poly models |
 | `audio.js` | Procedural Web Audio soundscape; plays an optional `sounds/fire-crackle.mp3` at campfires if present (see `sounds/README.md`) |
+| `nightlife.js` | Fireflies and shooting stars |
 | `anomalies.js` | Night-sky lights and Emloids: wandering, curiosity, fleeing, saved positions |
 | `map.js` | Full-screen map, pins and compass pin markers |
 | `survival.js` | Satchel, gathering, campfires and warmth |
