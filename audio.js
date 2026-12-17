@@ -1,10 +1,12 @@
-// Procedural ambient audio for Explorer: no sound files, all Web Audio.
+// Procedural ambient audio for Explorer, all Web Audio (plus an optional
+// recorded campfire crackle, see sounds/README.md).
 //
 // Layers: wind (low roar + gusts + high-ground whistle), leaf rustle in
 // woodland, river rush, sea surf on a wave cycle, birdsong by day (a dawn
 // chorus near sunrise), rain and leaf drips, crickets and the odd owl at
-// night. Everything goes through a gentle compressor so the mix sits at a
-// normal listening level. (Footsteps were removed: synthesised steps kept
+// night, lake-shore waves, frogs and a diver calling at dusk. Everything
+// goes through a gentle compressor so the mix sits at a normal listening
+// level. (Footsteps were removed: synthesised steps kept
 // sounding like hand-claps.)
 
 function makeRandom(seed) {
@@ -85,6 +87,7 @@ export function createAudioSystem() {
   let gust = 0.4, gustTarget = 0.4, gustTimer = 0;
   let wavePhase = rand() * 10;
   let birdTimer = 1.5, owlTimer = 20;
+  let lapTimer = 1, frogTimer = 3, diverTimer = 40, lapBuffer = null;
 
   function loop(buffer, filterSetup, destGain) {
     const src = ctx.createBufferSource();
@@ -125,6 +128,7 @@ export function createAudioSystem() {
       const pink = noiseBuffer(ctx, 6, 'pink');
       const brown = noiseBuffer(ctx, 6, 'brown');
       const white = noiseBuffer(ctx, 3, 'white');
+      lapBuffer = brown;
 
       ({ gain: windLow, filters: [windLowFilter] } = loop(brown, [{ type: 'lowpass', frequency: 420, Q: 0.4 }], ambience));
       ({ gain: windHigh, filters: [windHighFilter] } = loop(pink, [{ type: 'bandpass', frequency: 900, Q: 2.2 }], ambience));
@@ -305,6 +309,82 @@ export function createAudioSystem() {
 
   // Tawny-owl-like hoots: breath (band-passed noise) shaped into soft hoots,
   // not a pure tone.
+  // A small wave folding onto a lake shore: a soft low slosh.
+  function playLap(level) {
+    const dest = voice(range(-0.6, 0.6), 0.5);
+    const t = ctx.currentTime + 0.02, dur = range(0.5, 1.1);
+    const src = ctx.createBufferSource();
+    src.buffer = lapBuffer;
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 0.7;
+    lp.frequency.setValueAtTime(range(350, 520), t);
+    lp.frequency.linearRampToValueAtTime(range(900, 1400), t + dur * 0.3);
+    lp.frequency.linearRampToValueAtTime(300, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(level, t + dur * 0.25);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(lp); lp.connect(g); g.connect(dest);
+    src.start(t, rand() * 4); src.stop(t + dur + 0.05);
+  }
+
+  // Frogs: a short burst of rasping pulses, sometimes answered.
+  function playFrog(level) {
+    const dest = voice(range(-0.9, 0.9), range(0.25, 0.7));
+    const t0 = ctx.currentTime + 0.05, f = range(110, 220), pulses = 2 + Math.floor(rand() * 4), rate = range(5, 8);
+    for (let k = 0; k < pulses; k++) {
+      const t = t0 + k / rate, dur = range(0.07, 0.12);
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f * 1.06, t);
+      osc.frequency.linearRampToValueAtTime(f * 0.94, t + dur);
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass'; bp.Q.value = 4; bp.frequency.value = f * range(4, 6);
+      // Amplitude rattle inside each croak.
+      const am = ctx.createGain(); am.gain.value = 0.5;
+      const rattle = ctx.createOscillator(); rattle.type = 'square'; rattle.frequency.value = range(38, 60);
+      const depth = ctx.createGain(); depth.gain.value = 0.5;
+      rattle.connect(depth); depth.connect(am.gain);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(level, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(bp); bp.connect(am); am.connect(g); g.connect(dest);
+      osc.start(t); rattle.start(t); osc.stop(t + dur + 0.02); rattle.stop(t + dur + 0.02);
+    }
+  }
+
+  // A diver's wail carrying across still water at dusk: a long, rising,
+  // slightly wavering tone from far away.
+  function playDiver() {
+    const dest = voice(range(-0.9, 0.9), 0.12);
+    const t0 = ctx.currentTime + 0.1, f = range(560, 640);
+    const notes = rand() < 0.5 ? [[0, 1.3, 1, 1.5]] : [[0, 1.1, 1, 1.5], [1.25, 1.6, 1.5, 1.32]];
+    for (const [at, dur, a, b] of notes) {
+      const t = t0 + at;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f * a * 0.97, t);
+      osc.frequency.exponentialRampToValueAtTime(f * b, t + dur * 0.35);
+      osc.frequency.setValueAtTime(f * b, t + dur * 0.8);
+      osc.frequency.exponentialRampToValueAtTime(f * b * 0.93, t + dur);
+      const vib = ctx.createOscillator(); vib.frequency.value = range(5, 6.5);
+      const vibDepth = ctx.createGain(); vibDepth.gain.value = f * 0.012;
+      vib.connect(vibDepth); vibDepth.connect(osc.frequency);
+      const harm = ctx.createOscillator(); harm.type = 'sine';
+      harm.frequency.setValueAtTime(f * a * 0.97 * 2, t);
+      harm.frequency.exponentialRampToValueAtTime(f * b * 2, t + dur * 0.35);
+      const hg = ctx.createGain(); hg.gain.value = 0.12;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.09, t + 0.25);
+      g.gain.setValueAtTime(0.09, t + dur * 0.75);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g); harm.connect(hg); hg.connect(g); g.connect(dest);
+      for (const n of [osc, vib, harm]) { n.start(t); n.stop(t + dur + 0.05); }
+    }
+  }
+
   function playOwl() {
     const dest = voice(range(-0.8, 0.8), 0.35);
     const t0 = ctx.currentTime + 0.05, f = range(330, 390);
@@ -347,6 +427,9 @@ export function createAudioSystem() {
    * @param {number} [o.rain] 0–1 rain intensity
    * @param {number} [o.wind] 0–1 weather wind (0.33 is a normal breeze)
    * @param {number} [o.fire] 0–1 loudness of the nearest campfire
+   * @param {number} [o.lake] 0–1 closeness to a lake shore
+   * @param {number} [o.wetland] 0–1 marshy ground around the player
+   * @param {number} [o.season] 0–1 how warm the time of year is (frogs)
    */
   function update(o) {
     if (!started || !ctx || ctx.state !== 'running') return;
@@ -422,6 +505,28 @@ export function createAudioSystem() {
       if (activity > 0.05 && rand() < Math.min(0.95, activity)) playBird(0.55 + 0.45 * rand());
       birdTimer = range(0.8, 3.5) / Math.max(0.35, activity * 1.4);
     }
+    // Lakes: small waves on the shore (bigger in wind), frogs on warm
+    // evenings in wet places, and now and then a diver calling at dusk.
+    const lakeNear = clamp01(o.lake ?? 0), wetland = clamp01(o.wetland ?? 0), season = clamp01(o.season ?? 0.6);
+    lapTimer -= dt;
+    if (lakeNear > 0.05 && lapTimer <= 0) {
+      playLap(0.16 * lakeNear * (0.6 + 1.2 * weatherWind));
+      lapTimer = range(0.6, 2.4) / (0.6 + weatherWind);
+    }
+    const evening = clamp01(1 - daylight * 2.2);
+    const frogHabitat = Math.max(wetland, lakeNear) * season * (1 - altitude) * (1 - 0.7 * clamp01(weatherWind * 1.6 - 0.5));
+    frogTimer -= dt;
+    if (frogTimer <= 0) {
+      const activity = frogHabitat * (0.25 + 0.75 * evening) * (1 - 0.5 * rainAmt);
+      if (activity > 0.08 && rand() < activity) playFrog(0.05 + 0.07 * rand());
+      frogTimer = range(0.4, 3) / Math.max(0.3, activity * 2);
+    }
+    diverTimer -= dt;
+    if (diverTimer <= 0) {
+      if (lakeNear > 0.25 && evening > 0.4 && weatherWind < 0.55 && rand() < 0.5) playDiver();
+      diverTimer = range(45, 160);
+    }
+
     if (night > 0.6) {
       owlTimer -= dt;
       if (owlTimer <= 0) {

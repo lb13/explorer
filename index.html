@@ -80,6 +80,7 @@ import { buildTreeSpecies, updateTreeWind } from './tree-assets.js';
 import { buildWildlife, updateWildlife } from './wildlife.js';
 import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
+import { createNightlife } from './nightlife.js';
 import { createWeather } from './weather.js';
 import { createRain } from './rain.js';
 import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
@@ -1431,11 +1432,34 @@ const anomalies = createAnomalies(THREE, {
   isWet: (ax, az) => waterSurfaceAt(ax, az) > renderedHeight(ax, az) - 0.3,
   pointsOfInterest: () => [...landform.lakes, ...landmarkSites, ...caveSites, ...survival.fires]
 });
+// Fireflies like wet, sheltered lowland: marsh, lake margins, riverbanks, wood edges.
+const nightlife = createNightlife({
+  scene, heightAt, isMobile,
+  isWet: (ax, az) => waterSurfaceAt(ax, az) > renderedHeight(ax, az) - 0.3,
+  habitat: (ax, az) => {
+    const b = biomeAt(ax, az);
+    let v = { wetlands: 1, temperate: 0.45, heath: 0.2, pinewood: 0.3, highlands: 0.15, alpine: 0, coast: 0.1 }[b] ?? 0.2;
+    if (riverDistanceAt(ax, az) < 90) v = Math.max(v, 0.8);
+    return v * (0.35 + 0.65 * Math.abs(Math.sin(ax * 0.021 + Math.cos(az * 0.017) * 2)));
+  }
+});
+// Lake-shore closeness (0–1) and marshiness for the soundscape.
+function lakeShoreCloseness(px, pz) {
+  let best = 0;
+  for (const L of landform.lakes) {
+    const dx = px - L.x, dz = pz - L.z;
+    if (Math.abs(dx) > L.r * 1.3 + 200 || Math.abs(dz) > L.r * 1.3 + 200) continue;
+    const edge = Math.hypot(dx, dz) - landform.lakeRadius(L, Math.atan2(dz, dx));
+    best = Math.max(best, 1 - THREE.MathUtils.smoothstep(Math.abs(edge), 8, 160));
+  }
+  return best;
+}
+let audioLake = 0, audioWetland = 0;
 if (hasTouch && isMobile) document.getElementById('hint').textContent = 'Stick to move · drag to look · MAP and BAG top right';
 actTouch.addEventListener('click', e => { e.preventDefault(); survival.interact(); });
 document.getElementById('mapToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (survival.bagOpen) survival.closeBag(); fieldMap.toggle(); });
 document.getElementById('bagToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (fieldMap.isOpen) fieldMap.close(); survival.toggleBag(); });
-if (window.__explorer) Object.assign(window.__explorer, { fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; } });
+if (window.__explorer) Object.assign(window.__explorer, { fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, audioSystem, landform });
 let lastPlayerSave = 0;
 function savePlayerPosition() {
   try {
@@ -1783,14 +1807,24 @@ function animate() {
   if (audioTreeTimer <= 0) {
     audioTreeTimer = 0.5;
     audioTrees = THREE.MathUtils.clamp(forestDensity(x, z) * 1.3, 0, 1);
+    audioLake = lakeShoreCloseness(x, z);
+    let marsh = 0;
+    for (const [ox, oz] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60]]) if (biomeAt(x + ox, z + oz) === 'wetlands') marsh += 0.2;
+    audioWetland = marsh;
   }
+  nightlife.update(dt, {
+    camera, elapsed, date: localNow, night: atmo.night, cover: wx.cover, rain: wx.rain, wind: wx.wind,
+    altitude: THREE.MathUtils.clamp((currentHeight - 60) / 160, 0, 1)
+  });
   audioSystem.update({
     dt, daylight,
     dawn: atmo.phaseName === 'DAWN' || atmo.phaseName === 'FIRST LIGHT' ? 1
       : atmo.phaseName === 'MORNING' ? THREE.MathUtils.clamp(1 - (atmo.sunElevation - 0.14) / 0.25, 0, 1) : 0,
     river: riverProximity, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 220, 0, 1),
-    rain: wx.rain, wind: wx.wind, fire: survivalState.fireSound
+    rain: wx.rain, wind: wx.wind, fire: survivalState.fireSound,
+    lake: audioLake, wetland: audioWetland,
+    season: [0.05, 0.1, 0.35, 0.7, 1, 1, 1, 0.9, 0.6, 0.3, 0.1, 0.05][localNow.getMonth()]
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
   // sway, a dip on landing, and a slightly wider view while running.
