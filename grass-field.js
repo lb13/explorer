@@ -54,7 +54,7 @@ float gfNoise(vec2 p) {
  */
 // detail: optional { glsl, uniforms } providing tdDetailHeight(vec2) — the
 // fine terrain around the player — used instead of the coarse height texture.
-export function createGrassField(THREE, { scene, heightTexture, groundTexture, terrainSize, terrainSegments, isMobile, detail = null, seed = 0x6a55 }) {
+export function createGrassField(THREE, { scene, heightTexture, groundTexture, terrainSize, terrainSegments, isMobile, detail = null, trail = null, seed = 0x6a55 }) {
   const random = rng(seed);
   const layers = [
     // Near: dense, fine blades right around the player.
@@ -91,7 +91,7 @@ export function createGrassField(THREE, { scene, heightTexture, groundTexture, t
     const material = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide });
     const params = { uTile: { value: layer.tile }, uFade: { value: new THREE.Vector2(...layer.fade) }, uTuftScale: { value: layer.scale } };
     material.onBeforeCompile = shader => {
-      Object.assign(shader.uniforms, shared, params, detail ? detail.uniforms : {});
+      Object.assign(shader.uniforms, shared, params, detail ? detail.uniforms : {}, trail ? trail.uniforms : {});
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
 attribute vec4 aTuft;
@@ -104,6 +104,7 @@ uniform float uTerrainSeg;
 uniform float uTile;
 uniform vec2 uFade;
 uniform float uTuftScale;
+${trail ? 'uniform sampler2D uTrailTex;\nuniform vec2 uTrailOrigin;\nuniform float uTrailSize;' : ''}
 varying vec3 vGrassCol;
 varying float vGrassH;
 ${NOISE_GLSL}
@@ -131,6 +132,9 @@ float gfKeep = step(aTuft.w, gfGround.a * (0.25 + 0.75 * smoothstep(0.2, 0.68, g
 float gfFade = 1.0 - smoothstep(uFade.x, uFade.y, gfDist);
 float gfRand = fract(aTuft.w * 91.7);
 float gfS = uTuftScale * (0.65 + 0.7 * gfRand) * gfKeep * gfFade;
+${trail ? `// Game trails, deer beds and earths: the grass is worn away or flattened.
+vec2 gfTrUv = (gfWorld - uTrailOrigin) / uTrailSize + 0.5;
+if (gfTrUv.x > 0.0 && gfTrUv.x < 1.0 && gfTrUv.y > 0.0 && gfTrUv.y < 1.0) gfS *= 1.0 - 0.92 * texture2D(uTrailTex, gfTrUv).r;` : ''}
 float gfH = gfS * (0.6 + 0.9 * gfClump);
 float gfC = cos(aTuft.z), gfSn = sin(aTuft.z);
 vec3 gfLocal = vec3(gfC * position.x - gfSn * position.z, position.y, gfSn * position.x + gfC * position.z) * vec3(gfS, gfH, gfS);
@@ -168,7 +172,7 @@ nonPerturbedNormal = normal;`)
 }
 #endif`);
     };
-    material.customProgramCacheKey = () => 'grassField';
+    material.customProgramCacheKey = () => 'grassField' + (trail ? 'T' : '');
     const mesh = new THREE.Mesh(geo, material);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
