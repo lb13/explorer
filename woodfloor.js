@@ -240,5 +240,7 @@ export function createWoodFloor(THREE, { scene, standsAt, heightAt, slopeAt, nea
     if (!bellChunks) { bellChunks = []; scene.traverse(o => { if (o.isInstancedMesh && o.material === bellMat) bellChunks.push(o); }); }
     for (const c of bellChunks) { c.userData.off = bloom.value <= 0; if (c.userData.off) c.visible = false; }
   }
-  return { meshes, frondMat, bellMesh, bloom, logs, stumps, counts: { bracken: bracken.length, bluebells: bells.length, logs: logs.length, stumps: stumps.length }, update };
+  // Whether a bluebell drift grows here (for the journal).
+  const bellAt = (x, z) => standsAt(x, z).broadleaf > 0.45 && patch(x, z, 22, 4.1) > 0.62;
+  return { meshes, frondMat, bellMesh, bloom, bellAt, logs, stumps, counts: { bracken: bracken.length, bluebells: bells.length, logs: logs.length, stumps: stumps.length }, update };
 }

@@ -1138,7 +1138,7 @@ const grown = (() => {
   for (const sp of Object.keys(SPECIES)) archetypes[sp] = Array.from({ length: VARIANTS }, (_, v) => growArchetype(THREE, sp, v));
   const sea = (gx, gz) => gx > 4900 && renderedHeight(gx, gz) < SEA_LEVEL + 0.1;
   const gone = (gx, gz) => sea(gx, gz) || (landform.lakeAt(gx, gz) && lakeWaterAt(gx, gz)) || caves.clearZone(gx, gz);
-  const trees = [];
+  const trees = [], veterans = [];
   // A little below the ground: the root flare reaches 0.3 m further down,
   // so no foot floats on a slope.
   const footAt = (fx, fz) => heightAt(fx, fz) - 0.12;
@@ -1162,6 +1162,7 @@ const grown = (() => {
     const size = (t.th - 6) / 11;
     const veteran = species === 'oak' && hash2(Math.round(t.x), Math.round(t.z)) < 0.07;
     grow(t.x, t.z, species, veteran ? 1.25 : size, { wide: veteran ? 1.2 : 0.95 + size * 0.1 });
+    if (veteran) veterans.push([t.x, t.z]);
   }
   for (const r of treeAssets.records) grow(r.x, r.z, r.species, (r.height - (r.species === 'oak' ? 10 : 12)) / 8);
   // Woodland stands: taller, narrower, forest-grown; birch and thorn at the margins.
@@ -1274,7 +1275,7 @@ const grown = (() => {
   const count = {};
   for (const t of trees) count[t.species] = (count[t.species] || 0) + 1;
   console.info('Trees grown', count);
-  return { trees, gone, leafMats: Object.keys(SPECIES).filter(k => !CONIFER[k]).flatMap(k => [leafMats[k], leafLiteMats[k]]), count };
+  return { trees, veterans, gone, leafMats: Object.keys(SPECIES).filter(k => !CONIFER[k]).flatMap(k => [leafMats[k], leafLiteMats[k]]), count };
 })();
 
 // Under the trees: bracken, bluebells, dead wood (woodfloor.js).
@@ -1287,6 +1288,23 @@ biomeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoL
 // Seasons on top of the foliage shading. Bare winter woods stop casting
 // canopy shadows (the shadow pass does not see dropped leaf cards).
 let seasonTimer = 0, deciduousMeshes = null, canopyShadows = true;
+// The journal notices the trees and the woodland floor, once each (some
+// once a year), only when you are standing among them.
+let natureTimer = 0;
+function natureNotes(dt, px, pz) {
+  if ((natureTimer -= dt) > 0 || !journal) return;
+  natureTimer = 1.5;
+  const year = new Date().getFullYear(), st = standsAt(px, pz), sz = seasons.state;
+  for (const [vx, vz] of grown.veterans) {
+    if (Math.abs(vx - px) < 14 && Math.abs(vz - pz) < 14) {
+      journal.record('tree:veteran', 'wildlife', 'An old oak', 'An oak far older than the trees around it, standing alone in the grass: a short, hollowing trunk wider than I could reach around, and limbs that have spread out sideways rather than up. Hundreds of years old, from a time when this was open ground.', vx, vz);
+      break;
+    }
+  }
+  if (woodFloor.bloom.value > 0.4 && woodFloor.bellAt(px, pz)) journal.record('bluebells:' + year, 'wildlife', 'Bluebells', 'The floor of the wood has gone blue: bluebells, thousands of them, before the canopy closes over and shades them out. The scent is faint and sweet and everywhere at once.', px, pz);
+  if (st.conifer > 0.8 && biomeAt(px, pz) === 'pinewood') journal.record('tree:pinewood', 'wildlife', 'The pinewood', 'Scots pines: tall straight stems, grey and plated low down and turning flaky orange higher up, with their crowns all held at the top. Underfoot, needles and bracken, and the air smells of resin.', px, pz);
+  if (st.broadleaf > 0.6 && sz.leafFall > 0.25 && sz.leafFall < 0.9) journal.record('leaffall:' + year, 'wildlife', 'Leaf fall', 'Leaves coming down all through the wood, turning as they fall. The oaks hold theirs longest; the birches are already thin and gold.', px, pz);
+}
 function updateSeasons(dt) {
   if ((seasonTimer -= dt) > 0) return;
   seasonTimer = 30;
@@ -1933,6 +1951,7 @@ function animate() {
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed, date: localNow, seasonDay: seasons.state.day, sunElevation: atmo.sunElevation, audio: audioSystem, journal });
   tracks.update(dt, { player: { x, z }, camera, date: localNow, journal, snowLine: seasons.state.snowLine, wetness: wx.wetness });
   journal.update(dt, { camera, player: { x, z }, wildlife, anomalies, nightlife, torchOn });
+  natureNotes(dt, x, z);
   ruins.update(dt, { camera, player: { x, z }, date: localNow, atmo, journal, anomalies, torchOn, debugEvent: window.__explorer && window.__explorer.ruinsEvent });
   // Caves: a word about the dark, and the deep chamber in the journal.
   if (caves.inCave) {
