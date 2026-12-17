@@ -240,7 +240,7 @@ export function createJournal(THREE, o) {
         if (!sightingTimer(key, true, dt * 4, 1)) continue;
         if (!cooled(key, 6 * 3600e3)) continue;
         mark(key);
-        const n = c.herd.members.length;
+        const n = c.herd.count ?? c.herd.members.length;
         const notes = {
           deer: n > 1 ? `${n} deer grazing. They lifted their heads together and watched me.` : 'A lone deer at the edge of the trees.',
           fox: 'A fox, red against the green, going about its business.',

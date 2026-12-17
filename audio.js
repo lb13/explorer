@@ -451,6 +451,73 @@ export function createAudioSystem() {
   }
 
 
+  // ── Animal calls placed in the world (wildlife.js decides when) ──
+  // distance01: 0 close … 1 at the edge of hearing; pan −1 … 1.
+  function harsh(dest, t, dur, f0, fPeak, f1, level, formant, q, rough) {
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(fPeak, t + dur * 0.3);
+    osc.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    // Roughness: a fast tremolo on the amplitude.
+    const am = ctx.createGain(); am.gain.value = 1 - rough * 0.5;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = range(24, 38);
+    const lfoDepth = ctx.createGain(); lfoDepth.gain.value = rough * 0.5;
+    lfo.connect(lfoDepth); lfoDepth.connect(am.gain);
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = formant; bp.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(level, t + Math.min(0.25, dur * 0.2));
+    g.gain.setValueAtTime(level * 0.85, t + dur * 0.7);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(am); am.connect(bp); bp.connect(g); g.connect(dest);
+    for (const n of [osc, lfo]) { n.start(t); n.stop(t + dur + 0.05); }
+  }
+  const CALLS = {
+    // A red-deer stag roaring in the rut: a few deep, rasping bellows.
+    roar(dest, k) {
+      let t = ctx.currentTime + 0.1;
+      const n = 2 + Math.floor(rand() * 3), f = range(95, 125);
+      for (let i = 0; i < n; i++) {
+        const dur = range(1.1, 2.2);
+        harsh(dest, t, dur, f * 0.8, f * 1.25, f * 0.7, 0.5 * k, 420, 1.4, 0.8);
+        harsh(dest, t, dur, f * 1.6, f * 2.5, f * 1.4, 0.18 * k, 900, 2.5, 0.9);
+        t += dur + range(0.5, 1.4);
+      }
+    },
+    // A vixen's scream on a winter night: short, harsh and unsettling.
+    vixen(dest, k) {
+      let t = ctx.currentTime + 0.1;
+      const n = 1 + Math.floor(rand() * 3);
+      for (let i = 0; i < n; i++) {
+        const dur = range(0.6, 1.1), f = range(700, 900);
+        harsh(dest, t, dur, f, f * 1.35, f * 0.72, 0.32 * k, 1500, 1.8, 0.6);
+        t += dur + range(1.2, 3);
+      }
+    },
+    // A skein of geese: many nasal honks, overlapping.
+    geese(dest, k) {
+      const t0 = ctx.currentTime + 0.1, n = 10 + Math.floor(rand() * 12);
+      for (let i = 0; i < n; i++) {
+        const t = t0 + rand() * 5, f = range(330, 470), dur = range(0.12, 0.22);
+        const o = ctx.createOscillator(); o.type = 'square';
+        o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.86, t + dur);
+        const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 2;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.12 * k, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(bp); bp.connect(g); g.connect(dest);
+        o.start(t); o.stop(t + dur + 0.03);
+      }
+    }
+  };
+  function call(name, distance01, pan) {
+    if (!started || !ctx || ctx.state !== 'running' || !CALLS[name]) return;
+    const d = Math.min(1, Math.max(0, distance01));
+    CALLS[name](voice(Math.max(-1, Math.min(1, pan)), 1 - d * 0.9), 0.15 + 0.85 * (1 - d) * (1 - d));
+  }
+
   // ── Per-frame update ─────────────────────────────────────────────
   /**
    * @param {object} o
@@ -595,7 +662,7 @@ export function createAudioSystem() {
   }
 
   return {
-    resume, update, setMuted, ensure,
+    resume, update, setMuted, ensure, call,
     get state() { return ctx ? ctx.state : 'none'; }
   };
 }

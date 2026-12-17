@@ -78,6 +78,7 @@ import * as THREE from 'three';
 import { buildEnvironmentAssets } from './environment-assets.js';
 import { buildTreeSpecies, updateTreeWind } from './tree-assets.js';
 import { buildWildlife, updateWildlife } from './wildlife.js';
+import { createTracks, createTrailMask } from './tracks.js';
 import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
 import { createNightlife } from './nightlife.js';
@@ -592,9 +593,11 @@ const detailTerrain = createDetailTerrain(THREE, {
   terrainSize: SIZE, terrainSegments: SEG, isMobile
 });
 detailTerrain.clipCoarse(groundMat);
+// Game trails and animal beds wear the grass away (tracks.js draws the mask).
+const trailMask = createTrailMask(THREE);
 const grassField = createGrassField(THREE, {
   scene, heightTexture: terrainHeightTexture, groundTexture,
-  terrainSize: SIZE, terrainSegments: SEG, isMobile,
+  terrainSize: SIZE, terrainSegments: SEG, isMobile, trail: trailMask,
   detail: { glsl: DETAIL_HEIGHT_GLSL, uniforms: detailTerrain.uniforms }
 });
 grassField.meshes.forEach(m => seasons.apply(m.material, 'grassField'));
@@ -1059,8 +1062,10 @@ const biomeAssets = buildBiomeAssets(THREE, { scene, heightAt, riverDistance: ri
 console.info('Biome vegetation ready', biomeAssets);
 
 // ── Biome-aware wildlife ──────────────────────────────────────────
-const wildlife = buildWildlife(THREE, { scene, heightAt, riverDistance: riverDistanceAt, biomeAt, isMobile, isWater: (wx, wz) => !!landform.lakeAt(wx, wz) });
-console.info('Wildlife ready', { creatures: wildlife.creatures.length, birds: wildlife.birds.length });
+// How wooded a spot is: the dense forest stands (deer lie up in them, foxes dig at their edges).
+const woodAt = (wx, wz) => { const st = standsAt(wx, wz); return Math.max(st.conifer, st.broadleaf); };
+const wildlife = buildWildlife(THREE, { scene, heightAt, riverDistance: riverDistanceAt, biomeAt, isMobile, isWater: (wx, wz) => waterSurfaceAt(wx, wz) > -Infinity, woodAt });
+console.info('Wildlife ready', { creatures: wildlife.creatures.length, birds: wildlife.birds.length, deer: wildlife.territories.deer.length, foxes: wildlife.territories.foxes.length, hares: wildlife.territories.hares.length });
 
 // ── Settle the generated world onto the rendered ground ───────────
 // Generation used the analytic height (to keep the seeded layout); now move
@@ -1263,6 +1268,16 @@ flowerMeshes.forEach(m => { m.userData.drawDistance = isMobile ? 180 : 280; m.us
 shrub.userData.drawDistance = isMobile ? 900 : 1500;
 rock.userData.drawDistance = isMobile ? 1200 : 2200;
 const distanceChunks = chunkInstancedMeshes(THREE, scene, { cellSize: 1400 });
+// Soft ground that takes footprints: mud by rivers and lakes, and wetlands.
+const mudAt = (mx, mz) => {
+  let m = 1 - THREE.MathUtils.smoothstep(riverDistanceAt(mx, mz), 24, 42);
+  if (m < 1 && landform.nearLake(mx, mz, 1.5)) {
+    for (const [ox, oz] of [[9, 0], [-9, 0], [0, 9], [0, -9]]) if (landform.lakeAt(mx + ox, mz + oz)) { m = 1; break; }
+  }
+  if (biomeAt(mx, mz) === 'wetlands') m = Math.max(m, 0.55);
+  return m;
+};
+const tracks = createTracks(THREE, { scene, heightAt, territories: wildlife.territories, mudAt, mask: trailMask, isMobile, snowLine: () => seasons.state.snowLine });
 atmosphere.attachScene(scene);
 
 // ── Player state & local persistence ──────────────────────────────
@@ -1439,7 +1454,7 @@ journal = createJournal(THREE, {
   peaks: summits, ruins: ruins.places, findCount: ruins.findCount,
   onOpenChange: open => { if (open) { fieldMap.close(); survival.closeBag(); } onUiChange(open); }
 });
-if (window.__explorer) Object.assign(window.__explorer, { seasons, setSeason(mmdd) { seasons.setOverride(mmdd); seasonTimer = 0; }, fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, journal, audioSystem, landform, ruins });
+if (window.__explorer) Object.assign(window.__explorer, { seasons, setSeason(mmdd) { seasons.setOverride(mmdd); seasonTimer = 0; }, fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, journal, audioSystem, landform, ruins, tracks });
 let lastPlayerSave = 0;
 function savePlayerPosition() {
   try {
@@ -1869,7 +1884,8 @@ function animate() {
   updateKeyLight(atmo.keyDir);
 
   updateChunkVisibility(distanceChunks, camera.position);
-  updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed });
+  updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed, date: localNow, seasonDay: seasons.state.day, sunElevation: atmo.sunElevation, audio: audioSystem, journal });
+  tracks.update(dt, { player: { x, z }, camera, date: localNow, journal, snowLine: seasons.state.snowLine, wetness: wx.wetness });
   journal.update(dt, { camera, player: { x, z }, wildlife, anomalies, nightlife, torchOn });
   ruins.update(dt, { camera, player: { x, z }, date: localNow, atmo, journal, anomalies, torchOn, debugEvent: window.__explorer && window.__explorer.ruinsEvent });
   // Caves: a word about the dark, and the deep chamber in the journal.
