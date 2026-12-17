@@ -67,7 +67,7 @@ button{border:0;border-radius:28px;padding:13px 24px;background:#d4dcb8;color:#1
   <div id="compass" aria-label="Heading compass"><div id="compass-track"></div><div id="compass-marker"></div></div>
   <div id="stats"><span id="weather">CLEAR</span><br><span id="clock">06:40</span><br><span id="coords">X 0000 · Y 000 · Z 0000</span></div>
   <div id="stamina"><div id="stamFill"></div></div>
-  <div id="hint">WASD to move · E to gather · I bag · M map · F torch · ESC to pause</div>
+  <div id="hint">WASD to move · E to gather · I bag · M map · J journal · F torch · ESC to pause</div>
 </div>
 <script>
 addEventListener('error',e=>{let l=document.getElementById('loading');if(l)l.textContent='Unable to start: '+e.message});
@@ -81,6 +81,7 @@ import { buildWildlife, updateWildlife } from './wildlife.js';
 import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
 import { createNightlife } from './nightlife.js';
+import { createJournal } from './journal.js';
 import { createWeather } from './weather.js';
 import { createRain } from './rain.js';
 import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
@@ -1383,7 +1384,8 @@ torchTouchButton.addEventListener('click', e => { e.preventDefault(); toggleTorc
 // Opening either panel frees the mouse without showing the pause screen;
 // closing it with its key or button takes you straight back in.
 let resumeAfterUi = false;
-function uiOpen() { return fieldMap.isOpen || survival.bagOpen; }
+function uiOpen() { return fieldMap.isOpen || survival.bagOpen || (journal && journal.isOpen); }
+let journal = null;
 function onUiChange(open) {
   for (const k in keys) keys[k] = false;
   jx = jy = 0;
@@ -1401,6 +1403,7 @@ const fieldMap = createMap({
   // The smooth rendered height, not the triangulated mesh: hill shading of
   // the mesh's flat triangles shows up as diagonal stripes.
   height: renderedHeight, riverDistance: riverDistanceAt, stands: standsAt,
+  places: () => journal ? journal.foundPlaces() : [],
   groundColour(mx, mz, out) {
     // Bilinear sample of the terrain's vertex colours.
     const fx = Math.max(0, Math.min(SEG - 0.001, (mx + SIZE / 2) / TERRAIN_STEP));
@@ -1455,11 +1458,17 @@ function lakeShoreCloseness(px, pz) {
   return best;
 }
 let audioLake = 0, audioWetland = 0;
-if (hasTouch && isMobile) document.getElementById('hint').textContent = 'Stick to move · drag to look · MAP and BAG top right';
+if (hasTouch && isMobile) document.getElementById('hint').textContent = 'Stick to move · drag to look · MAP, BAG and JOURNAL top right';
 actTouch.addEventListener('click', e => { e.preventDefault(); survival.interact(); });
-document.getElementById('mapToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (survival.bagOpen) survival.closeBag(); fieldMap.toggle(); });
-document.getElementById('bagToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (fieldMap.isOpen) fieldMap.close(); survival.toggleBag(); });
-if (window.__explorer) Object.assign(window.__explorer, { fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, audioSystem, landform });
+document.getElementById('mapToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (survival.bagOpen) survival.closeBag(); journal.close(); fieldMap.toggle(); });
+document.getElementById('bagToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (fieldMap.isOpen) fieldMap.close(); journal.close(); survival.toggleBag(); });
+// Field journal: named places, wildlife, the sky and the unexplained.
+journal = createJournal(THREE, {
+  height: analyticHeight, lakes: landform.lakes, lakeRadius: landform.lakeRadius,
+  landmarks: landmarkSites, caves: caveSites, worldHalf: SIZE / 2 - 200,
+  onOpenChange: open => { if (open) { fieldMap.close(); survival.closeBag(); } onUiChange(open); }
+});
+if (window.__explorer) Object.assign(window.__explorer, { fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, journal, audioSystem, landform });
 let lastPlayerSave = 0;
 function savePlayerPosition() {
   try {
@@ -1525,13 +1534,14 @@ document.addEventListener('pointerlockchange', () => {
 document.addEventListener('keydown', e => {
   if (e.target && e.target.tagName === 'INPUT') return;
   const started = locked || uiOpen();
-  if (e.code === 'KeyM' && !e.repeat && started) { e.preventDefault(); if (survival.bagOpen) survival.closeBag(); fieldMap.toggle(); return; }
-  if (e.code === 'KeyI' && !e.repeat && started) { e.preventDefault(); if (fieldMap.isOpen) fieldMap.close(); survival.toggleBag(); return; }
+  if (e.code === 'KeyM' && !e.repeat && started) { e.preventDefault(); if (survival.bagOpen) survival.closeBag(); journal.close(); fieldMap.toggle(); return; }
+  if (e.code === 'KeyI' && !e.repeat && started) { e.preventDefault(); if (fieldMap.isOpen) fieldMap.close(); journal.close(); survival.toggleBag(); return; }
+  if (e.code === 'KeyJ' && !e.repeat && started) { e.preventDefault(); journal.toggle(); return; }
   if (e.code === 'Escape' && uiOpen()) {
     // Escape can't re-capture the mouse, so it closes the panel to the pause screen.
     e.preventDefault();
     resumeAfterUi = false;
-    fieldMap.close(); survival.closeBag();
+    fieldMap.close(); survival.closeBag(); journal.close();
     releaseLock();
     return;
   }
@@ -1859,6 +1869,7 @@ function animate() {
 
   updateChunkVisibility(distanceChunks, camera.position);
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed });
+  journal.update(dt, { camera, player: { x, z }, wildlife, anomalies, nightlife, torchOn });
 
   waterMat.uniforms.uTime.value = elapsed;
   waterMat.uniforms.uDaylight.value = daylight;
