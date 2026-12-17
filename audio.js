@@ -88,6 +88,7 @@ export function createAudioSystem() {
   let wavePhase = rand() * 10;
   let birdTimer = 1.5, owlTimer = 20;
   let lapTimer = 1, frogTimer = 3, diverTimer = 40, lapBuffer = null;
+  let caveWet = null, caveTone = null, caveDripTimer = 1;
 
   function loop(buffer, filterSetup, destGain) {
     const src = ctx.createBufferSource();
@@ -129,6 +130,27 @@ export function createAudioSystem() {
       const brown = noiseBuffer(ctx, 6, 'brown');
       const white = noiseBuffer(ctx, 3, 'white');
       lapBuffer = brown;
+      // Caves: everything also feeds a long, dark echo, mixed in by depth.
+      {
+        const len = Math.floor(ctx.sampleRate * 2.6);
+        const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+          const d = ir.getChannelData(ch);
+          for (let i = 0; i < len; i++) {
+            const t = i / ctx.sampleRate;
+            d[i] = (rand() * 2 - 1) * Math.exp(-t * 2.6) * (t < 0.012 ? t / 0.012 : 1);
+          }
+          // A few distinct early reflections off near walls.
+          for (const at of [0.023, 0.041, 0.067, 0.093]) { const k = Math.floor(at * ctx.sampleRate) + ch * 37; d[k] += 0.6; }
+        }
+        const conv = ctx.createConvolver();
+        conv.buffer = ir;
+        const tone = ctx.createBiquadFilter(); tone.type = 'lowpass'; tone.frequency.value = 3200;
+        caveWet = ctx.createGain(); caveWet.gain.value = 0;
+        ambience.connect(conv); conv.connect(tone); tone.connect(caveWet); caveWet.connect(master);
+        // Room tone: the low hum of still air underground.
+        ({ gain: caveTone } = loop(brown, [{ type: 'lowpass', frequency: 160, Q: 0.5 }], master));
+      }
 
       ({ gain: windLow, filters: [windLowFilter] } = loop(brown, [{ type: 'lowpass', frequency: 420, Q: 0.4 }], ambience));
       ({ gain: windHigh, filters: [windHighFilter] } = loop(pink, [{ type: 'bandpass', frequency: 900, Q: 2.2 }], ambience));
@@ -292,6 +314,22 @@ export function createAudioSystem() {
   // A single heavy drop on a leaf or puddle near the listener.
   // A single drop on a leaf: a tiny burst of filtered noise (no pitch, so it
   // never sounds like a chime).
+  // A drop falling into a pool somewhere in the dark.
+  function playPlink(level) {
+    const dest = voice(range(-0.9, 0.9), range(0.5, 1));
+    const t = ctx.currentTime + 0.02, f = range(900, 2200);
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(f * 1.5, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.012);
+    o.frequency.exponentialRampToValueAtTime(f * 1.25, t + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(level, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    o.connect(g); g.connect(dest);
+    o.start(t); o.stop(t + 0.13);
+  }
+
   function playDrip(level) {
     const dest = voice(range(-0.8, 0.8), 1);
     const len = Math.floor(ctx.sampleRate * 0.025);
@@ -307,8 +345,6 @@ export function createAudioSystem() {
     src.start(ctx.currentTime + 0.01);
   }
 
-  // Tawny-owl-like hoots: breath (band-passed noise) shaped into soft hoots,
-  // not a pure tone.
   // A small wave folding onto a lake shore: a soft low slosh.
   function playLap(level) {
     const dest = voice(range(-0.6, 0.6), 0.5);
@@ -385,6 +421,8 @@ export function createAudioSystem() {
     }
   }
 
+  // Tawny-owl-like hoots: breath (band-passed noise) shaped into soft hoots,
+  // not a pure tone.
   function playOwl() {
     const dest = voice(range(-0.8, 0.8), 0.35);
     const t0 = ctx.currentTime + 0.05, f = range(330, 390);
@@ -430,6 +468,7 @@ export function createAudioSystem() {
    * @param {number} [o.lake] 0–1 closeness to a lake shore
    * @param {number} [o.wetland] 0–1 marshy ground around the player
    * @param {number} [o.season] 0–1 how warm the time of year is (frogs)
+   * @param {number} [o.cave] 0–1 how far into a cave you are
    */
   function update(o) {
     if (!started || !ctx || ctx.state !== 'running') return;
@@ -442,8 +481,11 @@ export function createAudioSystem() {
     const coastNear = o.coast ?? 0;
     const trees = o.trees ?? 0.3;
     const dawn = o.dawn ?? 0;
-    const rainAmt = o.rain ?? 0;
-    const weatherWind = o.wind ?? 0.33;
+    const cave = clamp01(o.cave ?? 0);
+    // Underground the outside fades to a murmur.
+    const outside = 1 - 0.9 * cave;
+    const rainAmt = (o.rain ?? 0) * outside;
+    const weatherWind = (o.wind ?? 0.33) * outside;
 
     // Gusts: a slow random walk the wind and leaves both follow.
     gustTimer -= dt;
@@ -453,12 +495,12 @@ export function createAudioSystem() {
     }
     gust += (gustTarget - gust) * Math.min(1, dt * 0.6);
 
-    const exposure = (0.55 + altitude * 0.9) * (0.35 + 2.0 * weatherWind);
+    const exposure = (0.55 + altitude * 0.9) * (0.35 + 2.0 * weatherWind) * outside;
     windLow.gain.setTargetAtTime((0.11 + 0.2 * gust) * exposure * (1 - trees * 0.35), now, 0.4);
     windLowFilter.frequency.setTargetAtTime(260 + gust * 380 + altitude * 200, now, 0.6);
-    windHigh.gain.setTargetAtTime(0.05 * clamp01(altitude * 1.6 - 0.35) * (0.3 + gust), now, 0.5);
+    windHigh.gain.setTargetAtTime(0.05 * outside * clamp01(altitude * 1.6 - 0.35) * (0.3 + gust), now, 0.5);
     windHighFilter.frequency.setTargetAtTime(700 + gust * 700 + altitude * 300, now, 0.8);
-    rustle.gain.setTargetAtTime(0.07 * trees * (0.25 + gust * gust * 1.4) * (0.4 + 1.8 * weatherWind), now, 0.3);
+    rustle.gain.setTargetAtTime(0.07 * outside * trees * (0.25 + gust * gust * 1.4) * (0.4 + 1.8 * weatherWind), now, 0.3);
     rainHiss.gain.setTargetAtTime(0.11 * rainAmt * (0.7 + 0.3 * gust), now, 0.6);
     rainBody.gain.setTargetAtTime(0.2 * rainAmt * (0.6 + 0.6 * trees), now, 0.6);
     dripTimer -= dt;
@@ -480,7 +522,7 @@ export function createAudioSystem() {
       fireHiss.gain.setTargetAtTime(0, now, 0.2);
     }
 
-    river.gain.setTargetAtTime(0.42 * riverNear * riverNear, now, 0.5);
+    river.gain.setTargetAtTime(0.42 * riverNear * riverNear * outside, now, 0.5);
     riverFilter.frequency.setTargetAtTime(700 + riverNear * 1300, now, 0.5);
     babble.gain.setTargetAtTime(0.06 * Math.pow(riverNear, 3) * (0.6 + 0.4 * Math.sin(now * 2.3) * Math.sin(now * 0.7)), now, 0.08);
 
@@ -488,17 +530,26 @@ export function createAudioSystem() {
     wavePhase += dt / range(8.5, 9.5);
     const w = wavePhase % 1;
     const swell = w < 0.55 ? Math.pow(w / 0.55, 2) : Math.exp(-(w - 0.55) * 7);
-    sea.gain.setTargetAtTime(coastNear * (0.12 + 0.5 * swell), now, 0.25);
+    sea.gain.setTargetAtTime(coastNear * outside * (0.12 + 0.5 * swell), now, 0.25);
     seaFilter.frequency.setTargetAtTime(280 + 900 * swell, now, 0.25);
-    surfHiss.gain.setTargetAtTime(coastNear * 0.06 * Math.max(0, swell - 0.4), now, 0.2);
+    surfHiss.gain.setTargetAtTime(coastNear * outside * 0.06 * Math.max(0, swell - 0.4), now, 0.2);
+
+    // Caves: echo, room tone and drips.
+    caveWet.gain.setTargetAtTime(0.55 * cave, now, 0.6);
+    caveTone.gain.setTargetAtTime(0.07 * cave, now, 0.8);
+    caveDripTimer -= dt;
+    if (cave > 0.25 && caveDripTimer <= 0) {
+      if (rand() < 0.6) playPlink(range(0.03, 0.09) * cave); else playDrip(range(0.05, 0.12) * cave);
+      caveDripTimer = range(0.5, 3.5);
+    }
 
     // Insects at night, quieter on high, open or cold ground.
-    const cricketLevel = night * (1 - altitude * 0.8) * (1 - coastNear * 0.6) * (1 - rainAmt) * (1 - 0.5 * weatherWind) * 0.022;
+    const cricketLevel = outside * night * (1 - altitude * 0.8) * (1 - coastNear * 0.6) * (1 - rainAmt) * (1 - 0.5 * weatherWind) * 0.022;
     const chirpOn = (Math.sin(now * 2 * Math.PI * 1.6) > 0.15) && (Math.sin(now * 0.31) > -0.6);
     crickets.gain.setTargetAtTime(chirpOn ? cricketLevel : 0, now, 0.02);
 
     // Birdsong: by day, busiest at dawn, sparse over open sea or high peaks.
-    const habitat = clamp01(0.35 + trees * 0.8) * (1 - coastNear * 0.5) * (1 - clamp01(altitude * 1.4 - 0.6));
+    const habitat = outside * clamp01(0.35 + trees * 0.8) * (1 - coastNear * 0.5) * (1 - clamp01(altitude * 1.4 - 0.6));
     birdTimer -= dt;
     if (birdTimer <= 0) {
       const activity = clamp01(daylight * 1.2) * habitat * (1 + dawn * 1.5) * (1 - 0.9 * rainAmt) * (1 - 0.4 * clamp01(weatherWind * 1.5 - 0.6));
@@ -507,7 +558,7 @@ export function createAudioSystem() {
     }
     // Lakes: small waves on the shore (bigger in wind), frogs on warm
     // evenings in wet places, and now and then a diver calling at dusk.
-    const lakeNear = clamp01(o.lake ?? 0), wetland = clamp01(o.wetland ?? 0), season = clamp01(o.season ?? 0.6);
+    const lakeNear = clamp01(o.lake ?? 0) * outside, wetland = clamp01(o.wetland ?? 0) * outside, season = clamp01(o.season ?? 0.6);
     lapTimer -= dt;
     if (lakeNear > 0.05 && lapTimer <= 0) {
       playLap(0.16 * lakeNear * (0.6 + 1.2 * weatherWind));
@@ -530,7 +581,7 @@ export function createAudioSystem() {
     if (night > 0.6) {
       owlTimer -= dt;
       if (owlTimer <= 0) {
-        if (trees > 0.25 && rand() < 0.6) playOwl();
+        if (trees > 0.25 && cave < 0.5 && rand() < 0.6) playOwl();
         owlTimer = range(25, 70);
       }
     }

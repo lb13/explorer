@@ -145,6 +145,8 @@ function makeRng(seed) {
 export function createSurvival(THREE, o) {
   const { scene, isMobile, heightAt, slopeAt, riverDistanceAt, seaLevel, findColliders, addCollider, removeCollider } = o;
   const waterAt = o.waterAt || (() => -Infinity), isShore = o.isShore || (() => false);
+  // Inside a cave: o.caveFloorAt(x, z) gives the cave floor there (or null).
+  const inCave = o.inCave || (() => false), caveFloorAt = o.caveFloorAt || (() => null);
   const rng = makeRng(Date.now() & 0xffffffff);
 
   const style = document.createElement('style');
@@ -255,14 +257,14 @@ export function createSurvival(THREE, o) {
     } catch (e) { /* none */ }
   }
   const saveFires = () => {
-    try { localStorage.setItem(FIRES_KEY, JSON.stringify(fires.map(f => ({ id: f.id, x: f.x, z: f.z, litUntil: f.litUntil, built: f.built, rot: f.rot })))); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(FIRES_KEY, JSON.stringify(fires.map(f => ({ id: f.id, x: f.x, z: f.z, y: f.y, litUntil: f.litUntil, built: f.built, rot: f.rot })))); } catch (e) { /* ignore */ }
   };
 
   function makeFire(d) {
-    const f = { id: d.id || (Date.now().toString(36) + Math.floor(rng() * 1e6).toString(36)), x: d.x, z: d.z, litUntil: d.litUntil || 0, built: d.built || Date.now(), rot: d.rot ?? rng() * 6.28, power: 0 };
+    const f = { id: d.id || (Date.now().toString(36) + Math.floor(rng() * 1e6).toString(36)), x: d.x, z: d.z, y: Number.isFinite(d.y) ? d.y : undefined, litUntil: d.litUntil || 0, built: d.built || Date.now(), rot: d.rot ?? rng() * 6.28, power: 0 };
     const r = makeRng(Math.floor(Math.abs(f.x * 73.1 + f.z * 19.7)) + 1);
     const g = new THREE.Group();
-    g.position.set(f.x, heightAt(f.x, f.z), f.z);
+    g.position.set(f.x, f.y ?? heightAt(f.x, f.z), f.z);
     g.rotation.y = f.rot;
     const ash = new THREE.Mesh(ashGeo, ashMat); ash.position.y = 0.03; ash.renderOrder = 1; g.add(ash);
     for (let i = 0; i < 9; i++) {
@@ -361,10 +363,17 @@ export function createSurvival(THREE, o) {
     const p = o.getPlayer();
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
     const x = p.x + fx * 2.3, z = p.z + fz * 2.3;
-    const h = heightAt(x, z);
-    if (waterAt(x, z) > h - 0.25 || riverDistanceAt(x, z) < 11) { say('Too wet here. Find dry ground for a fire.'); return false; }
-    if (slopeAt(x, z) > 0.42) { say('Too steep here. Find level ground.'); return false; }
-    for (const c of findColliders(x, z, 2.5)) {
+    let h, caveY;
+    if (inCave()) {
+      caveY = caveFloorAt(x, z);
+      if (caveY === null) { say('Not enough room here. Find a wider spot.'); return false; }
+      h = caveY;
+    } else {
+      h = heightAt(x, z);
+      if (waterAt(x, z) > h - 0.25 || riverDistanceAt(x, z) < 11) { say('Too wet here. Find dry ground for a fire.'); return false; }
+      if (slopeAt(x, z) > 0.42) { say('Too steep here. Find level ground.'); return false; }
+    }
+    for (const c of (caveY === undefined ? findColliders(x, z, 2.5) : [])) {
       if (Math.hypot(c.x - x, c.z - z) < c.r + 0.9) { say(c.kind === 'fire' ? 'There is already a fire here.' : 'Not enough room here. Step into the open.'); return false; }
     }
     bag.firewood -= CAMPFIRE_COST.firewood;
@@ -375,7 +384,7 @@ export function createSurvival(THREE, o) {
       const cold = fires.filter(f => burnLeft(f, Date.now()) <= 0).sort((a, b) => a.built - b.built)[0] || fires[0];
       removeFire(cold);
     }
-    makeFire({ x, z, litUntil: Date.now() + BUILD_BURN, built: Date.now() });
+    makeFire({ x, z, y: caveY, litUntil: Date.now() + BUILD_BURN, built: Date.now() });
     saveFires(); saveBag();
     say('You build a ring of stones and light a fire. (E to add firewood)', 3);
     return true;
@@ -407,6 +416,13 @@ export function createSurvival(THREE, o) {
       }
       return bag.firewood >= 2 ? { label: 'E · Relight fire (2 firewood)', short: 'RELIGHT', kind: 'relight', fire: f }
         : { label: 'Cold fire · needs 2 firewood to relight', kind: 'none' };
+    }
+    // In a cave: loose stones on the floor, nothing from the land above.
+    if (inCave()) {
+      const key = 'cave:' + Math.floor(p.x / 9) + ',' + Math.floor(p.z / 9);
+      if (bag.stones >= ITEMS.stones.max) return { label: ITEMS.stones.name + ' · satchel full', kind: 'none' };
+      if (spotLeft(key, 3) <= 0) return { label: 'No loose stones left here', kind: 'none' };
+      return { label: 'E · Gather stones', short: 'GATHER', kind: 'gather', item: 'stones', key, cap: 3, from: 'ground' };
     }
     // Nearest tree, stump or rock within reach.
     let best = null, bd = Infinity;
@@ -573,6 +589,7 @@ export function createSurvival(THREE, o) {
     get bag() { return bag; },
     get fires() { return fires; },
     setHidden(v) { prompt.style.visibility = toast.style.visibility = v ? 'hidden' : ''; },
-    debugGive(k, n) { addItem(k, n); saveBag(); }
+    debugGive(k, n) { addItem(k, n); saveBag(); },
+    say
   };
 }

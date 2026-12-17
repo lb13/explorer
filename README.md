@@ -27,6 +27,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 - A full-screen field map (M / MAP) drawn from the real terrain, with hill shading, contours, rivers, forests and a 1 km grid. Drag to pan, scroll or pinch to zoom, long-press to drop a labelled pin, tap a pin to rename or delete it. Pins are saved and also show on the compass
 - Fireflies over marshes, lake margins and riverbanks on still summer nights, and shooting stars on clear nights, far more often around the real dates of the big meteor showers (Quadrantids, Eta Aquariids, Perseids, Orionids, Geminids)
 - Things that shouldn't be there. Very rarely, on a clear night, fast self-luminous lights cross the sky, darting, hovering and zig-zagging; once in a long while one passes low enough to see its shape. And sometimes, far off, a thin grey figure stands watching. Emloids are curious, not hostile: they drift towards your fires and the places you go, keep their distance, and turn and run if you come close. At night you only see one if your torch happens to catch it. Both keep moving while unseen, and their positions are saved
+- Five caves you can walk into. Each mouth opens in a small rock face on a steep hillside, behind a level apron. Inside, a passage roughly 110–125 m long winds into the hill, past a middle chamber with a still pool, to a deep chamber with paintings on the wall. Expect stalactites and stalagmites, loose rubble, crystals that catch the torch, and glow-worms on the roof. Daylight only reaches the first few metres, so take your torch. Inside it's dry and out of the wind, sounds echo, water drips somewhere in the dark, and you can gather stones or build a campfire on the cave floor. Reaching each deep chamber writes it in the journal
 - A field journal (J / JOURNAL). The land has named places: 12 lakes, the 11 highest summits, 5 caves and 5 standing-stone landmarks. Reaching one for the first time shows its name and writes it in the journal, and found places are labelled on the map. The journal also notes the first deer, fox and hare you meet, shooting stars (counted per night), the year's first fireflies, and the things you aren't sure you saw
 - Stamina-based sprinting, compass, time-of-day HUD, torch
 - The pause screen shows the build (deploy) time, read from the page's `Last-Modified` header
@@ -48,6 +49,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 | `wildlife.js` | Animal herds placed around the player, behaviour and merged low-poly models |
 | `audio.js` | Procedural Web Audio soundscape; plays an optional `sounds/fire-crackle.mp3` at campfires if present (see `sounds/README.md`) |
 | `journal.js` | Named places, discovery banner, field journal panel |
+| `caves.js` | Cave siting, passages and chambers, terrain cut at the mouths, walking inside, cave lighting and contents |
 | `nightlife.js` | Fireflies and shooting stars |
 | `anomalies.js` | Night-sky lights and Emloids: wandering, curiosity, fleeing, saved positions |
 | `map.js` | Full-screen map, pins and compass pin markers |
@@ -55,9 +57,9 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 The world is seeded: generation uses a fixed random sequence and the original analytic terrain height, so every tree and rock stays in the same place between visits and on every device (counts never depend on the device; only draw distance and detail do). After generation, objects are settled onto the rendered ground.
 
-Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console; set `window.__explorer.flyHeight = 100` to hover above the ground, or call `window.__explorer.teleport(x, z, yaw, pitch)`. `__explorer.anomalies.summonUfo(pos, true)` and `__explorer.anomalies.summonEmloid(pos, distance, yaw)` bring them to you for testing. Add `&weather=rain` (or `clear`, `fair`, `cloudy`, `overcast`, `drizzle`, `mist`) to pin the weather.
+Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console; set `window.__explorer.flyHeight = 100` to hover above the ground, or call `window.__explorer.teleport(x, z, yaw, pitch)`. `__explorer.enterCave(id, metres)` puts you inside cave 0–4. `__explorer.anomalies.summonUfo(pos, true)` and `__explorer.anomalies.summonEmloid(pos, distance, yaw)` bring them to you for testing. Add `&weather=rain` (or `clear`, `fair`, `cloudy`, `overcast`, `drizzle`, `mist`) to pin the weather.
 
-Saved in `localStorage`: `explorer.player.v1` (position), `explorer.pins.v1` (map pins), `explorer.inventory.v1` (satchel and warmth) `explorer.fires.v1` (campfires) `explorer.journal.v1` (places found and journal entries) and `explorer.anomalies.v1` (where the lights and Emloids are, and when the next lights are due).
+Saved in `localStorage`: `explorer.player.v1` (position, and which cave you are in), `explorer.pins.v1` (map pins), `explorer.inventory.v1` (satchel and warmth) `explorer.fires.v1` (campfires) `explorer.journal.v1` (places found and journal entries) and `explorer.anomalies.v1` (where the lights and Emloids are, and when the next lights are due).
 
 ## Run locally
 
