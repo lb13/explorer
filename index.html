@@ -87,6 +87,7 @@ import { createWeather } from './weather.js';
 import { createRain } from './rain.js';
 import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
 import { createGrassField } from './grass-field.js';
+import { createSeasons } from './seasons.js';
 import { createDetailTerrain, DETAIL_HEIGHT_GLSL } from './terrain-detail.js';
 import { makeLeafTexture, makeLeafCardGeometry, makeLeafCardMaterial } from './leaf-cards.js';
 import { makeStandMap, makeNeedleTexture, makeConiferTierGeometry, addInstanceLod, plantForests, instancedFrom } from './forests.js';
@@ -137,6 +138,8 @@ if (new URLSearchParams(location.search).has('debug')) window.__explorer = { THR
 const atmosphere = createAtmosphere(THREE, { scene, isMobile, latitude: 47 });
 const weather = createWeather({ override: new URLSearchParams(location.search).get('weather') });
 const rain = createRain(THREE, { scene, isMobile });
+// The time of year in the land: leaf colour, bare woods, dry grass, the snowline.
+const seasons = createSeasons(THREE, { override: new URLSearchParams(location.search).get('season') });
 
 // ── Lighting ──────────────────────────────────────────────────────
 const hemi = new THREE.HemisphereLight(0xc8dce8, 0x3e4a30, 0.9);
@@ -306,6 +309,7 @@ float gNoise(vec2 p) {
   roughnessFactor = mix(roughnessFactor, 0.12, gPuddle);
 #endif`);
 };
+seasons.apply(groundMat, 'ground');
 // Kept so the near-player detail terrain can reuse exactly the same shading.
 groundMat.userData.terrainShader = groundMat.onBeforeCompile;
 groundMat.needsUpdate = true;
@@ -568,6 +572,7 @@ const grassField = createGrassField(THREE, {
   terrainSize: SIZE, terrainSegments: SEG, isMobile,
   detail: { glsl: DETAIL_HEIGHT_GLSL, uniforms: detailTerrain.uniforms }
 });
+grassField.meshes.forEach(m => seasons.apply(m.material, 'grassField'));
 
 // ── River ─────────────────────────────────────────────────────────
 // The water level profile (riverLevelAt) is computed before the terrain is
@@ -1346,6 +1351,24 @@ treeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoLo
 grassMats.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: 0, aoHigh: 0.6, aoStrength: 0.62, tipTint: [1.18, 1.12, 0.84], translucency: 0.45, jitter: 0.2 }));
 addFoliageShading(shrub.material, sunDirUniform, { aoLow: -1, aoHigh: 0.8, aoStrength: 0.55, translucency: 0.25 });
 biomeAssets.windMaterials.forEach(m => addFoliageShading(m, sunDirUniform, { aoLow: 0, aoHigh: 1.2, aoStrength: 0.5, tipTint: [1.12, 1.08, 0.88], translucency: 0.35 }));
+// Seasons on top of the foliage shading. Bare winter woods stop casting
+// canopy shadows (the shadow pass does not see dropped leaf cards).
+let seasonTimer = 0, deciduousMeshes = null, canopyShadows = true;
+function updateSeasons(dt) {
+  if ((seasonTimer -= dt) > 0) return;
+  seasonTimer = 30;
+  seasons.update(new Date());
+  if (!deciduousMeshes) { deciduousMeshes = []; scene.traverse(o => { if (o.isInstancedMesh && deciduousLeafMats.includes(o.material) && o.castShadow) deciduousMeshes.push(o); }); }
+  const want = seasons.state.leafFall < 0.6;
+  if (want !== canopyShadows) { canopyShadows = want; deciduousMeshes.forEach(m => { m.castShadow = want; }); }
+}
+// Seasons on top of the foliage shading.
+const deciduousLeafMats = [...leafMats, ...treeAssets.windMaterials];
+deciduousLeafMats.forEach(m => seasons.apply(m, 'leafCards'));
+leafFarMats.forEach(m => seasons.apply(m, 'leafFar'));
+[...pineMats, ...pineFarMats].forEach(m => seasons.apply(m, 'conifer'));
+grassMats.forEach(m => seasons.apply(m, 'grass'));
+[shrub.material, ...biomeAssets.windMaterials].forEach(m => seasons.apply(m, 'plant'));
 
 // Small props only need drawing nearby; grass uses small cells so its cut-off is tight.
 grassMeshes.forEach(m => { m.userData.drawDistance = isMobile ? 220 : 340; m.userData.cellSize = 260; });
@@ -1526,7 +1549,7 @@ journal = createJournal(THREE, {
   landmarks: landmarkSites, caves: caveSites, worldHalf: SIZE / 2 - 200,
   onOpenChange: open => { if (open) { fieldMap.close(); survival.closeBag(); } onUiChange(open); }
 });
-if (window.__explorer) Object.assign(window.__explorer, { fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, journal, audioSystem, landform });
+if (window.__explorer) Object.assign(window.__explorer, { seasons, setSeason(mmdd) { seasons.setOverride(mmdd); seasonTimer = 0; }, fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, journal, audioSystem, landform });
 let lastPlayerSave = 0;
 function savePlayerPosition() {
   try {
@@ -1874,7 +1897,8 @@ function animate() {
   const caveEnclosure = caves.state.enclosure;
   survivalState = survival.update(dt, {
     camera, elapsed, daylight, night: Math.max(atmo.night, caveEnclosure), rain: wx.rain * (1 - caveEnclosure), wind: wx.wind * (1 - caveEnclosure), mist: wx.mist, wading,
-    altitude: THREE.MathUtils.clamp((groundY - 40) / 220, 0, 1) * (1 - caveEnclosure), blocked: panelOpen || !locked
+    altitude: THREE.MathUtils.clamp((groundY - 40) / 220, 0, 1) * (1 - caveEnclosure), blocked: panelOpen || !locked,
+    winter: seasons.state.winter * (1 - 0.6 * caveEnclosure)
   });
   anomalies.update(dt, {
     camera, elapsed, daylight, night: atmo.night, cover: wx.cover, torchOn, torchAngle: torch.angle,
@@ -1906,7 +1930,7 @@ function animate() {
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 220, 0, 1),
     rain: wx.rain, wind: wx.wind, fire: survivalState.fireSound,
     lake: audioLake, wetland: audioWetland, cave: caveEnclosure,
-    season: [0.05, 0.1, 0.35, 0.7, 1, 1, 1, 0.9, 0.6, 0.3, 0.1, 0.05][localNow.getMonth()]
+    season: [0.05, 0.1, 0.35, 0.7, 1, 1, 1, 0.9, 0.6, 0.3, 0.1, 0.05][Math.min(11, Math.floor(seasons.state.day / 30.5))]
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
   // sway, a dip on landing, and a slightly wider view while running.
@@ -1968,6 +1992,7 @@ function animate() {
   detailTerrain.update(camera.position);
   grassField.update(elapsed, camera.position);
   updateFoliageWind(elapsed);
+  updateSeasons(dt);
   updateTreeWind(elapsed, treeAssets.windMaterials);
   updateBiomeWind(elapsed, biomeAssets.windMaterials);
   for (const m of grassMats) if (m.userData.grassShader) m.userData.grassShader.uniforms.uGrassTime.value = elapsed;

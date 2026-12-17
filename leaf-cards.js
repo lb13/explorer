@@ -58,7 +58,7 @@ export function makeLeafTexture(THREE, { seed = 7, size = 256, leaves = 70, narr
 
 export function makeLeafCardGeometry(THREE, { cards = 40, seed = 1, stretchY = 1, cardSize = 0.62 } = {}) {
   const random = rng(seed);
-  const pos = [], nor = [], uv = [], idx = [];
+  const pos = [], nor = [], uv = [], idx = [], card = [];
   const d = new THREE.Vector3(), n = new THREE.Vector3(), t = new THREE.Vector3();
   const u = new THREE.Vector3(), v = new THREE.Vector3(), p = new THREE.Vector3(), sn = new THREE.Vector3();
   for (let i = 0; i < cards; i++) {
@@ -87,6 +87,9 @@ export function makeLeafCardGeometry(THREE, { cards = 40, seed = 1, stretchY = 1
       sn.copy(p).normalize().multiplyScalar(0.85).addScaledVector(n, 0.15).normalize();
       nor.push(sn.x, sn.y, sn.z);
       uv.push(tu, tv);
+      // A per-card random (not from the layout generator), so seasons can drop cards.
+      const h = Math.abs(Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453);
+      card.push(h - Math.floor(h));
     }
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -94,6 +97,7 @@ export function makeLeafCardGeometry(THREE, { cards = 40, seed = 1, stretchY = 1
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute('aCard', new THREE.Float32BufferAttribute(card, 1));
   g.setIndex(idx);
   g.computeBoundingSphere();
   return g;
