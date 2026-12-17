@@ -1141,9 +1141,10 @@ let vy = 0, onGround = true, locked = false;
 let audioTreeTimer = 0, audioTrees = 0.3;
 const _rainLight = new THREE.Color(), _rainTmp = new THREE.Color();
 if (window.__explorer) Object.assign(window.__explorer, {
-  wildlife, weather,
+  wildlife, weather, audioSystem,
   teleport(nx, nz, nyaw = yaw, npitch = pitch) { x = nx; z = nz; yaw = nyaw; pitch = npitch; bodyY = heightAt(x, z) + 1.72; vy = 0; }
 });
+let footstepThisFrame = false;
 let moveVX = 0, moveVZ = 0, stridePhase = 0, bobWeight = 0, landingDip = 0;
 const keys = {};
 let stamina = 1, sprinting = false;
@@ -1506,12 +1507,17 @@ function animate() {
       : atmo.phaseName === 'MORNING' ? THREE.MathUtils.clamp(1 - (atmo.sunElevation - 0.14) / 0.25, 0, 1) : 0,
     river: riverProximity, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 65, 0, 1),
-    moving, sprinting, surface: footstepSurface, groundSpeed, landed: landedSpeed,
+    moving, sprinting, surface: footstepSurface, groundSpeed, landed: landedSpeed, step: footstepThisFrame && moving,
     rain: wx.rain, wind: wx.wind
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
   // sway, a dip on landing, and a slightly wider view while running.
-  stridePhase += groundSpeed * dt * (Math.PI / 1.45);
+  // Step cadence: about two steps a second walking and three running,
+  // whatever the (game-scaled) speed. Each half cycle of the bob is a step.
+  const stepsPerSecond = groundSpeed > 0.4 ? 1.55 + Math.min(1, groundSpeed / 11.5) * 1.35 : 0;
+  const prevStep = Math.floor(stridePhase / Math.PI);
+  stridePhase += stepsPerSecond * Math.PI * dt;
+  footstepThisFrame = Math.floor(stridePhase / Math.PI) > prevStep && onGround;
   const bobAmount = moving ? THREE.MathUtils.clamp(groundSpeed / 11.5, 0, 1) : 0;
   bobWeight += (bobAmount - bobWeight) * Math.min(1, dt * 6);
   const bob = Math.abs(Math.sin(stridePhase)) * 0.055 * bobWeight - 0.02 * bobWeight;

@@ -78,7 +78,7 @@ export function createAudioSystem() {
   // Modulation state
   let gust = 0.4, gustTarget = 0.4, gustTimer = 0;
   let wavePhase = rand() * 10;
-  let birdTimer = 1.5, owlTimer = 20, landingArmed = true, stepDistance = 0;
+  let birdTimer = 1.5, owlTimer = 20, landingArmed = true;
 
   function loop(buffer, filterSetup, destGain) {
     const src = ctx.createBufferSource();
@@ -116,7 +116,12 @@ export function createAudioSystem() {
       master.connect(comp);
       comp.connect(ctx.destination);
       ambience = ctx.createGain(); ambience.gain.value = 1; ambience.connect(master);
-      effects = ctx.createGain(); effects.gain.value = 1; effects.connect(master);
+      // Footsteps and landings: kept well under the ambience, with the top end
+      // rolled off so no step has a hard, clap-like edge.
+      const fxTone = ctx.createBiquadFilter();
+      fxTone.type = 'lowpass'; fxTone.frequency.value = 2600; fxTone.Q.value = 0.5;
+      fxTone.connect(master);
+      effects = ctx.createGain(); effects.gain.value = 0.32; effects.connect(fxTone);
 
       const pink = noiseBuffer(ctx, 6, 'pink');
       const brown = noiseBuffer(ctx, 6, 'brown');
@@ -279,62 +284,79 @@ export function createAudioSystem() {
     if (rand() < 0.6) note(dest, t + 1.45, f, f * 0.9, 0.42, 0.16, 'triangle');
   }
 
-  function burst(dest, t, dur, filterType, freq, Q, level) {
+  // Soft-edged noise for footsteps: a short fade-in (no hard transient) and,
+  // optionally, sparse grains spread through it so it crunches rather than
+  // slapping.
+  function softNoise(dest, t, dur, attack, grains, filters, level, pan) {
     const len = Math.floor(ctx.sampleRate * dur);
+    const a = Math.max(1, Math.floor(ctx.sampleRate * attack));
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
-      const env = Math.pow(1 - i / len, 2.2);
-      d[i] = (rand() * 2 - 1) * env * (rand() < 0.08 ? 2.2 : 1);   // occasional crackle
+      const env = Math.min(1, i / a) * Math.pow(1 - i / len, 1.6);
+      let v = (rand() * 2 - 1) * (1 - grains);
+      if (grains > 0 && rand() < 0.012) v += (rand() * 2 - 1) * 2.2 * grains;   // twig / leaf crackle
+      d[i] = v * env;
     }
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    const f = ctx.createBiquadFilter();
-    f.type = filterType; f.frequency.value = freq; f.Q.value = Q;
+    let node = src;
+    for (const [type, freq, Q] of filters) {
+      const f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = freq; f.Q.value = Q;
+      node.connect(f); node = f;
+    }
     const g = ctx.createGain();
     g.gain.value = level;
-    src.connect(f); f.connect(g); g.connect(dest);
+    node.connect(g);
+    if (ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner(); p.pan.value = pan;
+      g.connect(p); p.connect(dest);
+    } else g.connect(dest);
     src.start(t);
   }
 
-  function thump(dest, t, freq, dur, level) {
+  function softThump(dest, t, freq, dur, level) {
     const o = ctx.createOscillator();
     const g = ctx.createGain();
     o.type = 'sine';
     o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(freq * 0.5, t + dur);
-    g.gain.setValueAtTime(level, t);
+    o.frequency.exponentialRampToValueAtTime(freq * 0.7, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(level, t + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g); g.connect(dest);
     o.start(t); o.stop(t + dur + 0.02);
   }
 
+  let footSide = 1;
   function playFootstep(surface, intensity) {
-    const t = ctx.currentTime;
-    const k = 0.75 + intensity * 0.5;
+    const t = ctx.currentTime + 0.005;
+    footSide = -footSide;
+    const pan = footSide * 0.12;
+    const k = (0.7 + intensity * 0.45) * range(0.75, 1.1);     // step-to-step variation
     const v = range(0.85, 1.15);
     if (surface === 'water') {
-      burst(effects, t, 0.22, 'bandpass', 900 * v, 0.8, 0.5 * k);
-      burst(effects, t + 0.04, 0.16, 'highpass', 2500 * v, 0.6, 0.18 * k);
-      thump(effects, t, 90, 0.12, 0.25 * k);
+      softNoise(effects, t, 0.28, 0.02, 0, [['lowpass', 1100 * v, 0.7], ['highpass', 180, 0.5]], 0.55 * k, pan);
+      softNoise(effects, t + 0.05, 0.18, 0.015, 0.4, [['bandpass', 1600 * v, 0.9]], 0.18 * k, pan);
+      softThump(effects, t, 80, 0.14, 0.18 * k);
     } else if (surface === 'sand') {
-      burst(effects, t, 0.13, 'bandpass', 1500 * v, 0.6, 0.32 * k);
-      thump(effects, t, 80, 0.08, 0.22 * k);
+      softNoise(effects, t, 0.2, 0.025, 0.15, [['lowpass', 1300 * v, 0.6], ['highpass', 250, 0.5]], 0.4 * k, pan);
+      softThump(effects, t, 70, 0.1, 0.16 * k);
     } else if (surface === 'rock') {
-      burst(effects, t, 0.05, 'bandpass', 2600 * v, 1.6, 0.45 * k);
-      burst(effects, t + 0.015, 0.06, 'highpass', 4000, 0.7, 0.12 * k);
-      thump(effects, t, 130, 0.06, 0.28 * k);
+      softNoise(effects, t, 0.09, 0.006, 0.3, [['bandpass', 1500 * v, 0.9]], 0.3 * k, pan);
+      softThump(effects, t, 110, 0.08, 0.2 * k);
     } else {
-      // Grass and leaf litter: a crunchy rustle over a soft heel thump.
-      burst(effects, t, 0.17, 'bandpass', 2100 * v, 0.55, 0.4 * k);
-      thump(effects, t, 75, 0.09, 0.3 * k);
+      // Grass and soil: a soft heel thud, then a muted crunch rolling off.
+      softThump(effects, t, 62, 0.12, 0.24 * k);
+      softNoise(effects, t + 0.02, 0.24, 0.035, 0.45, [['lowpass', 1900 * v, 0.6], ['highpass', 260, 0.5]], 0.36 * k, pan);
     }
   }
 
   function playLanding(surface, strength) {
     const t = ctx.currentTime;
-    thump(effects, t, 65, 0.18, 0.55 * strength);
-    burst(effects, t, 0.2, 'bandpass', surface === 'rock' ? 2400 : surface === 'water' ? 900 : 1700, 0.6, 0.45 * strength);
+    softThump(effects, t, 60, 0.2, 0.45 * strength);
+    softNoise(effects, t + 0.01, 0.3, 0.03, 0.4, [['lowpass', surface === 'water' ? 1000 : 1400, 0.6], ['highpass', 200, 0.5]], 0.5 * strength, 0);
   }
 
   // ── Per-frame update ─────────────────────────────────────────────
@@ -353,6 +375,7 @@ export function createAudioSystem() {
    * @param {string} o.surface 'grass'|'rock'|'water'|'sand'
    * @param {number} [o.groundSpeed] metres per second over the ground
    * @param {number} [o.landed] impact speed this frame, 0 if none
+   * @param {boolean} [o.step] a foot touched down this frame
    * @param {number} [o.rain] 0–1 rain intensity
    * @param {number} [o.wind] 0–1 weather wind (0.33 is a normal breeze)
    */
@@ -427,15 +450,8 @@ export function createAudioSystem() {
       }
     }
 
-    // Footsteps follow distance travelled, so they match the head-bob.
-    if (o.moving && o.groundSpeed > 0.4) {
-      stepDistance += o.groundSpeed * dt;
-      const stride = o.sprinting ? 1.7 : 1.45;
-      if (stepDistance >= stride) {
-        stepDistance -= stride;
-        playFootstep(surface, o.sprinting ? 1 : 0.5);
-      }
-    } else stepDistance = Math.min(stepDistance, 1.0);
+    // Footsteps: the game sends a step event in time with the head-bob.
+    if (o.step) playFootstep(surface, o.sprinting ? 0.75 : 0.45);
 
     if (o.landed > 4 && landingArmed) {
       playLanding(surface, clamp01((o.landed - 3) / 8));
@@ -448,5 +464,10 @@ export function createAudioSystem() {
     if (master) master.gain.setTargetAtTime(muted ? 0 : MASTER_LEVEL, ctx.currentTime, 0.15);
   }
 
-  return { resume, update, setMuted, ensure, get state() { return ctx ? ctx.state : 'none'; } };
+  return {
+    resume, update, setMuted, ensure,
+    get state() { return ctx ? ctx.state : 'none'; },
+    // For testing from the console (?debug): play one footstep now.
+    debugFootstep(surface = 'grass', sprinting = false) { if (ctx && ctx.state === 'running') playFootstep(surface, sprinting ? 0.75 : 0.45); }
+  };
 }
