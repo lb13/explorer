@@ -1,122 +1,197 @@
-// Biome-aware wildlife for Explorer. Shared geometry/materials keep draw calls modest.
+// Biome-aware wildlife for Explorer.
+//
+// A small number of herds (deer), solitary foxes and hares live in a ring
+// around the player rather than being scattered once over the whole 11 km map,
+// so animals are actually met. Herds that fall far behind are quietly moved to
+// a fresh, suitable spot out of view. Animals graze, look up when you come
+// near and bolt (the whole herd) if you get too close or run at them.
+//
+// Each animal is a handful of merged, vertex-coloured meshes (body, neck/head,
+// four legs, tail), so a whole herd costs few draw calls.
+
 function rng(seed) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-function material(THREE, color, roughness = 0.94) {
-  return new THREE.MeshStandardMaterial({ color, roughness });
+// ── Model building ─────────────────────────────────────────────────
+// Parts are described as ellipsoids/cylinders with a colour and merged per
+// animated node, so the only separate objects are the ones that move.
+
+function partGeometry(THREE, geo, colour, matrix) {
+  const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  g.applyMatrix4(matrix);
+  const count = g.attributes.position.count;
+  const c = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) { c[i * 3] = colour.r; c[i * 3 + 1] = colour.g; c[i * 3 + 2] = colour.b; }
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  if (g.attributes.uv) g.deleteAttribute('uv');
+  return g;
 }
 
-function ellipsoid(THREE, parent, geo, mat, position, scale) {
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(...position);
-  mesh.scale.set(...scale);
-  parent.add(mesh);
-  return mesh;
+function mergeGeometries(THREE, list) {
+  let total = 0;
+  for (const g of list) total += g.attributes.position.count;
+  const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
+  let o = 0;
+  for (const g of list) {
+    pos.set(g.attributes.position.array, o * 3);
+    nor.set(g.attributes.normal.array, o * 3);
+    col.set(g.attributes.color.array, o * 3);
+    o += g.attributes.position.count;
+    g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  out.computeBoundingSphere();
+  return out;
 }
 
-function makeQuadruped(THREE, kind, mats, geos, random) {
+class PartBuilder {
+  constructor(THREE, geos) { this.THREE = THREE; this.geos = geos; this.parts = []; }
+  add(geo, colour, position, scale, rotation = [0, 0, 0]) {
+    const T = this.THREE;
+    const m = new T.Matrix4().compose(
+      new T.Vector3(...position),
+      new T.Quaternion().setFromEuler(new T.Euler(...rotation)),
+      new T.Vector3(...scale)
+    );
+    this.parts.push(partGeometry(T, geo, colour, m));
+    return this;
+  }
+  ellipsoid(colour, position, scale, rotation) { return this.add(this.geos.sphere, colour, position, scale, rotation); }
+  build(material) {
+    const mesh = new this.THREE.Mesh(mergeGeometries(this.THREE, this.parts), material);
+    mesh.castShadow = true;
+    return mesh;
+  }
+}
+
+const SPECIES = {
+  deer: {
+    scale: 1, colours: { body: 0x8a6445, light: 0xd0b994, leg: 0x5e4431, dark: 0x2c241d },
+    walk: 1.5, run: 7.5, alert: 85, flee: 42, gait: 5.2, runGait: 11
+  },
+  fox: {
+    scale: 0.52, colours: { body: 0xa85e32, light: 0xe4d7bd, leg: 0x3e2a20, dark: 0x2a1d17 },
+    walk: 1.2, run: 6.5, alert: 50, flee: 26, gait: 7, runGait: 14
+  },
+  hare: {
+    scale: 0.36, colours: { body: 0x8b8068, light: 0xd0c6ac, leg: 0x6c604d, dark: 0x2c2620 },
+    walk: 0.8, run: 8, alert: 32, flee: 17, gait: 6, runGait: 12
+  }
+};
+
+function makeQuadruped(THREE, kind, material, geos, random) {
+  const sp = SPECIES[kind];
+  const C = {};
+  for (const k in sp.colours) {
+    // A little per-animal colour variation.
+    const c = new THREE.Color(sp.colours[k]);
+    const v = 0.9 + random() * 0.2;
+    C[k] = new THREE.Color(c.r * v, c.g * v, c.b * v);
+  }
+  const eye = new THREE.Color(0x121110);
+  const inner = new THREE.Color(0xb66e65);
+  const antler = new THREE.Color(0x7a6448);
+  const deer = kind === 'deer', fox = kind === 'fox', hare = kind === 'hare';
+
   const root = new THREE.Group();
-  const scale = kind === 'deer' ? 1 : kind === 'fox' ? 0.56 : 0.34;
   const body = new THREE.Group();
   root.add(body);
 
-  ellipsoid(THREE, body, geos.sphere, mats.body, [0, 0.98, -0.02], kind === 'deer' ? [0.48, 0.43, 0.88] : kind === 'fox' ? [0.43, 0.36, 0.7] : [0.36, 0.32, 0.48]);
-  ellipsoid(THREE, body, geos.sphere, mats.light, [0, 0.91, 0.47], kind === 'deer' ? [0.34, 0.37, 0.42] : [0.31, 0.3, 0.34]);
+  // Torso (static relative to body).
+  const torso = new PartBuilder(THREE, geos)
+    .ellipsoid(C.body, [0, 0.98, -0.02], deer ? [0.46, 0.42, 0.88] : fox ? [0.38, 0.34, 0.72] : [0.4, 0.38, 0.5])
+    .ellipsoid(C.light, [0, 0.86, 0.1], deer ? [0.36, 0.3, 0.66] : [0.3, 0.26, 0.42])
+    .ellipsoid(C.body, [0, 1.02, 0.5], deer ? [0.36, 0.38, 0.36] : [0.3, 0.3, 0.3]);
+  if (deer) torso.ellipsoid(C.light, [0, 1.06, -0.78], [0.26, 0.26, 0.14]);   // rump patch
+  body.add(torso.build(material));
 
-  const neck = ellipsoid(THREE, body, geos.sphere, mats.body,
-    [0, kind === 'deer' ? 1.35 : 1.13, 0.58],
-    kind === 'deer' ? [0.23, 0.43, 0.25] : [0.19, 0.24, 0.22]);
-  neck.rotation.x = -0.42;
+  // Neck pivot at the shoulders carries neck and head, so the animal can
+  // lower its head to graze or raise it when alert.
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, deer ? 1.14 : 1.02, 0.5);
+  body.add(neckPivot);
+  const neck = new PartBuilder(THREE, geos)
+    .ellipsoid(C.body, deer ? [0, 0.26, 0.1] : [0, 0.12, 0.1], deer ? [0.2, 0.42, 0.22] : [0.19, 0.24, 0.22], [deer ? 0.42 : 0.5, 0, 0]);
+  neckPivot.add(neck.build(material));
 
-  const headY = kind === 'deer' ? 1.7 : kind === 'fox' ? 1.28 : 1.12;
-  const headZ = kind === 'deer' ? 0.78 : 0.77;
   const head = new THREE.Group();
-  head.position.set(0, headY, headZ);
-  body.add(head);
-  ellipsoid(THREE, head, geos.sphere, mats.body, [0, 0, 0], kind === 'deer' ? [0.2, 0.24, 0.27] : [0.22, 0.2, 0.25]);
-  ellipsoid(THREE, head, geos.sphere, mats.light, [0, -0.075, 0.19], kind === 'deer' ? [0.13, 0.12, 0.2] : [0.16, 0.12, 0.22]);
-  ellipsoid(THREE, head, geos.sphere, mats.dark, [0, -0.065, 0.37], [0.075, 0.065, 0.075]);
-
-  const eyeX = kind === 'deer' ? 0.17 : 0.18;
+  head.position.set(0, deer ? 0.56 : 0.3, deer ? 0.3 : 0.3);
+  neckPivot.add(head);
+  const hb = new PartBuilder(THREE, geos)
+    .ellipsoid(C.body, [0, 0, 0], deer ? [0.19, 0.22, 0.27] : [0.21, 0.19, 0.24])
+    .ellipsoid(C.light, [0, -0.07, 0.2], deer ? [0.12, 0.11, 0.2] : fox ? [0.12, 0.09, 0.26] : [0.15, 0.12, 0.2])
+    .ellipsoid(C.dark, [0, -0.06, deer ? 0.38 : fox ? 0.44 : 0.33], [0.07, 0.06, 0.07]);
   for (const side of [-1, 1]) {
-    ellipsoid(THREE, head, geos.sphere, mats.eye, [side * eyeX, 0.045, 0.12], [0.035, 0.04, 0.035]);
-    if (kind === 'deer') {
-      const ear = ellipsoid(THREE, head, geos.sphere, mats.light, [side * 0.25, 0.11, -0.04], [0.07, 0.045, 0.2]);
-      ear.rotation.z = side * -0.38;
-    } else {
-      const ear = ellipsoid(THREE, head, geos.sphere, mats.body, [side * 0.13, 0.2, -0.02], kind === 'fox' ? [0.09, 0.2, 0.07] : [0.075, 0.32, 0.065]);
-      ear.rotation.z = side * -0.18;
-      if (kind === 'fox') ellipsoid(THREE, head, geos.sphere, mats.inner, [side * 0.13, 0.205, 0.015], [0.045, 0.12, 0.025]);
+    hb.ellipsoid(eye, [side * (deer ? 0.16 : 0.17), 0.05, 0.11], [0.035, 0.04, 0.035]);
+    if (deer) hb.ellipsoid(C.light, [side * 0.24, 0.12, -0.05], [0.07, 0.045, 0.2], [0, 0, side * -0.38]);
+    else {
+      hb.ellipsoid(C.body, [side * 0.12, 0.2, -0.03], fox ? [0.09, 0.2, 0.06] : [0.07, 0.34, 0.06], [0, 0, side * -0.18]);
+      if (fox) hb.ellipsoid(C.dark, [side * 0.135, 0.34, -0.03], [0.05, 0.07, 0.04], [0, 0, side * -0.18]);
+      if (hare) hb.ellipsoid(inner, [side * 0.12, 0.22, 0.0], [0.04, 0.26, 0.02], [0, 0, side * -0.18]);
     }
   }
+  if (deer && random() > 0.4) {
+    for (const side of [-1, 1]) {
+      hb.add(geos.antler, antler, [side * 0.17, 0.42, -0.08], [1, 1, 1], [0.15, 0, side * -0.3]);
+      for (let k = 0; k < 3; k++) {
+        hb.add(geos.tine, antler, [side * (0.2 + k * 0.03), 0.3 + k * 0.12, 0.0 + k * 0.02], [1, 1, 1], [0.6, 0, side * -0.45]);
+      }
+    }
+  }
+  head.add(hb.build(material));
 
+  // Legs: the foot reaches the ground at the root's origin.
   const legs = [];
-  const legPositions = kind === 'hare'
-    ? [[-0.2, 0.78, 0.27], [0.2, 0.78, 0.27], [-0.2, 0.78, -0.3], [0.2, 0.78, -0.3]]
-    : [[-0.27, 0.82, 0.45], [0.27, 0.82, 0.45], [-0.27, 0.82, -0.48], [0.27, 0.82, -0.48]];
+  const hipY = deer ? 0.86 : fox ? 0.8 : 0.78;
+  const legPositions = hare
+    ? [[-0.17, hipY, 0.3], [0.17, hipY, 0.3], [-0.22, hipY, -0.26], [0.22, hipY, -0.26]]
+    : [[-0.22, hipY, 0.45], [0.22, hipY, 0.45], [-0.22, hipY, -0.5], [0.22, hipY, -0.5]];
   for (let i = 0; i < 4; i++) {
     const pivot = new THREE.Group();
     pivot.position.set(...legPositions[i]);
     body.add(pivot);
-    const length = kind === 'deer' ? 0.52 : kind === 'fox' ? 0.43 : 0.34;
-    ellipsoid(THREE, pivot, geos.sphere, mats.leg, [0, -length * 0.48, 0], [kind === 'deer' ? 0.065 : 0.085, length * 0.62, 0.075]);
-    ellipsoid(THREE, pivot, geos.sphere, mats.dark, [0, -length * 0.91, 0.055], [0.075, 0.055, 0.12]);
+    const len = hipY - 0.04;
+    const thick = deer ? 0.06 : hare && i >= 2 ? 0.11 : 0.075;
+    const lb = new PartBuilder(THREE, geos)
+      .ellipsoid(i >= 2 ? C.body : C.leg, [0, -len * 0.28, -0.02], [thick * 1.9, len * 0.32, thick * 2.1])   // thigh / upper leg
+      .ellipsoid(C.leg, [0, -len * 0.66, 0], [thick, len * 0.36, thick * 1.1])
+      .ellipsoid(C.dark, [0, -len + 0.035, 0.04], [thick * 1.05, 0.04, thick * 1.5]);
+    pivot.add(lb.build(material));
     legs.push(pivot);
   }
 
   const tail = new THREE.Group();
-  tail.position.set(0, 1.12, -0.78);
+  tail.position.set(0, deer ? 1.12 : 1.0, deer ? -0.84 : fox ? -0.7 : -0.48);
   body.add(tail);
-  if (kind === 'deer') {
-    ellipsoid(THREE, tail, geos.sphere, mats.light, [0, 0.03, -0.13], [0.12, 0.16, 0.23]);
-  } else if (kind === 'fox') {
-    const t = ellipsoid(THREE, tail, geos.sphere, mats.body, [0, 0.02, -0.34], [0.2, 0.2, 0.42]);
-    t.rotation.x = -0.18;
-    ellipsoid(THREE, tail, geos.sphere, mats.light, [0, 0.02, -0.67], [0.13, 0.13, 0.16]);
-  } else {
-    ellipsoid(THREE, tail, geos.sphere, mats.light, [0, 0.02, -0.13], [0.13, 0.12, 0.19]);
-  }
+  const tb = new PartBuilder(THREE, geos);
+  if (deer) tb.ellipsoid(C.light, [0, -0.02, -0.08], [0.1, 0.15, 0.07]);
+  else if (fox) tb.ellipsoid(C.body, [0, -0.06, -0.36], [0.17, 0.17, 0.44], [-0.3, 0, 0]).ellipsoid(C.light, [0, -0.17, -0.74], [0.11, 0.11, 0.14]);
+  else tb.ellipsoid(C.light, [0, 0.02, -0.06], [0.13, 0.12, 0.12]);
+  tail.add(tb.build(material));
 
-  if (kind === 'deer' && random() > 0.35) {
-    const antlerMat = mats.antler;
-    for (const side of [-1, 1]) {
-      const beam = new THREE.Group();
-      beam.position.set(side * 0.12, 0.18, -0.08);
-      head.add(beam);
-      const main = new THREE.Mesh(geos.antler, antlerMat);
-      main.position.set(side * 0.12, 0.28, -0.02);
-      main.rotation.z = side * -0.22;
-      beam.add(main);
-      for (let k = 0; k < 3; k++) {
-        const tine = new THREE.Mesh(geos.tine, antlerMat);
-        tine.position.set(side * (0.17 + k * 0.025), 0.2 + k * 0.11, 0);
-        tine.rotation.z = side * -0.5;
-        beam.add(tine);
-      }
-    }
-  }
-
-  root.scale.setScalar(scale);
-  root.userData = { kind, body, head, legs, tail, scale };
+  root.scale.setScalar(sp.scale * (0.92 + random() * 0.16));
+  root.userData = { kind, body, neckPivot, head, legs, tail };
   return root;
 }
 
-function makeBird(THREE, geos, mats) {
+function makeBird(THREE, geos, material) {
   const group = new THREE.Group();
-  ellipsoid(THREE, group, geos.sphere, mats.body, [0, 0, 0], [0.13, 0.12, 0.28]);
-  ellipsoid(THREE, group, geos.sphere, mats.body, [0, 0.045, 0.22], [0.09, 0.09, 0.1]);
-  const beak = new THREE.Mesh(geos.beak, mats.beak);
-  beak.position.set(0, 0.025, 0.34);
-  beak.rotation.x = Math.PI / 2;
-  group.add(beak);
+  const dark = new THREE.Color(0x30352f), beak = new THREE.Color(0xc19a52);
+  group.add(new PartBuilder(THREE, geos)
+    .ellipsoid(dark, [0, 0, 0], [0.13, 0.12, 0.28])
+    .ellipsoid(dark, [0, 0.045, 0.22], [0.09, 0.09, 0.1])
+    .add(geos.beak, beak, [0, 0.025, 0.34], [1, 1, 1], [Math.PI / 2, 0, 0])
+    .build(material));
   const wings = [];
   for (const side of [-1, 1]) {
     const wing = new THREE.Group();
     wing.position.set(side * 0.07, 0.035, -0.015);
-    const mesh = ellipsoid(THREE, wing, geos.wing, mats.wing, [side * 0.2, 0, 0], [0.27, 0.035, 0.12]);
-    mesh.rotation.y = side * -0.12;
+    wing.add(new PartBuilder(THREE, geos).ellipsoid(dark, [side * 0.22, 0, 0], [0.28, 0.03, 0.12], [0, side * -0.12, 0]).build(material));
     group.add(wing);
     wings.push({ wing, side });
   }
@@ -124,136 +199,243 @@ function makeBird(THREE, geos, mats) {
   return group;
 }
 
+// ── Population ─────────────────────────────────────────────────────
+
+const HABITAT = {
+  deer: { biomes: ['temperate', 'pinewood', 'highlands', 'heath', 'wetlands'], minY: 0.5, maxY: 70 },
+  fox: { biomes: ['temperate', 'heath', 'pinewood', 'highlands', 'wetlands'], minY: 0.5, maxY: 60 },
+  hare: { biomes: ['heath', 'wetlands', 'temperate', 'highlands'], minY: 0.5, maxY: 50 }
+};
+
 export function buildWildlife(THREE, { scene, heightAt, riverX, biomeAt, isMobile }) {
   const random = rng(0x71d11fe);
-  const sphere = new THREE.SphereGeometry(1, isMobile ? 8 : 12, isMobile ? 6 : 9);
-  const mats = {
-    body: material(THREE, 0x8a6445),
-    light: material(THREE, 0xd0b994),
-    leg: material(THREE, 0x604632),
-    dark: material(THREE, 0x302820),
-    eye: material(THREE, 0x171612, 0.45),
-    inner: material(THREE, 0xb66e65),
-    antler: material(THREE, 0x796044),
-    wing: material(THREE, 0x383a35),
-    beak: material(THREE, 0xc19a52)
-  };
-  const foxMats = { ...mats, body: material(THREE, 0xa85e32), light: material(THREE, 0xe4d7bd), leg: material(THREE, 0x4a3025) };
-  const hareMats = { ...mats, body: material(THREE, 0x8b8068), light: material(THREE, 0xd0c6ac), leg: material(THREE, 0x6c604d) };
+  const sphere = new THREE.SphereGeometry(1, isMobile ? 8 : 12, isMobile ? 6 : 8);
   const geos = {
     sphere,
-    antler: new THREE.CylinderGeometry(0.025, 0.055, 0.62, 5),
-    tine: new THREE.CylinderGeometry(0.018, 0.035, 0.34, 5),
-    beak: new THREE.ConeGeometry(0.045, 0.15, 5),
-    wing: sphere
+    antler: new THREE.CylinderGeometry(0.02, 0.045, 0.62, 5),
+    tine: new THREE.CylinderGeometry(0.015, 0.03, 0.3, 5),
+    beak: new THREE.ConeGeometry(0.045, 0.15, 5)
   };
+  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
 
-  const creatures = [];
-  const addGroup = (kind, count, allowedBiomes, materials, radiusMin, radiusMax) => {
-    let made = 0, attempts = 0;
-    while (made < count && attempts < count * 80) {
-      attempts++;
-      const x = (random() - 0.5) * 10800;
-      const z = (random() - 0.5) * 10800;
-      const biome = biomeAt(x, z);
-      if (!allowedBiomes.includes(biome)) continue;
-      if (Math.abs(x - riverX(z)) < 55) continue;
-      const y = heightAt(x, z);
-      if (y < 1 || y > (kind === 'deer' ? 32 : 26)) continue;
-      const animal = makeQuadruped(THREE, kind, materials, geos, random);
-      animal.position.set(x, y, z);
-      animal.rotation.y = random() * Math.PI * 2;
-      scene.add(animal);
-      creatures.push({
-        mesh: animal, kind, homeX: x, homeZ: z,
+  const herds = [];
+  const makeHerd = (kind, size) => {
+    const herd = { kind, members: [], cx: 0, cz: 0, placed: false, retry: 0, alarm: 0, driftAngle: random() * Math.PI * 2 };
+    for (let i = 0; i < size; i++) {
+      const mesh = makeQuadruped(THREE, kind, material, geos, random);
+      mesh.visible = false;
+      scene.add(mesh);
+      herd.members.push({
+        mesh, kind, herd,
+        offX: 0, offZ: 0,
         phase: random() * Math.PI * 2,
-        speed: kind === 'deer' ? 0.5 + random() * 0.45 : kind === 'fox' ? 0.35 + random() * 0.35 : 0.25 + random() * 0.25,
-        radius: radiusMin + random() * (radiusMax - radiusMin),
-        pause: random() * 8,
-        flee: 0,
-        direction: random() * Math.PI * 2
+        state: 'graze', stateTime: random() * 6,
+        heading: random() * Math.PI * 2,
+        speed: 0, graze: random(),
+        parts: (() => { const list = []; mesh.traverse(o => { if (o.isMesh) list.push(o); }); return list; })(),
+        shadows: true
       });
-      made++;
     }
+    herds.push(herd);
   };
-
-  addGroup('deer', isMobile ? 9 : 18, ['temperate', 'pinewood', 'highlands', 'heath'], mats, 45, 105);
-  addGroup('fox', isMobile ? 4 : 8, ['temperate', 'heath', 'pinewood', 'highlands'], foxMats, 35, 75);
-  addGroup('hare', isMobile ? 7 : 12, ['heath', 'wetlands', 'temperate'], hareMats, 22, 48);
+  const deerHerds = isMobile ? 3 : 5;
+  for (let i = 0; i < deerHerds; i++) makeHerd('deer', 2 + Math.floor(random() * 4));
+  for (let i = 0; i < (isMobile ? 2 : 4); i++) makeHerd('fox', 1);
+  for (let i = 0; i < (isMobile ? 4 : 7); i++) makeHerd('hare', random() < 0.3 ? 2 : 1);
 
   const birds = [];
-  const birdCount = isMobile ? 14 : 26;
-  const birdMats = { body: material(THREE, 0x343a36, 0.82), wing: material(THREE, 0x252b28, 0.9), beak: mats.beak };
+  const birdCount = isMobile ? 10 : 18;
   for (let i = 0; i < birdCount; i++) {
-    const bird = makeBird(THREE, geos, birdMats);
-    const angle = random() * Math.PI * 2;
-    const distance = 80 + random() * 650;
-    const cx = Math.cos(angle) * distance;
-    const cz = Math.sin(angle) * distance;
-    const item = { mesh: bird, cx, cz, radius: 45 + random() * 130, height: 24 + random() * 42, speed: 0.16 + random() * 0.18, phase: random() * Math.PI * 2 };
-    bird.position.set(cx, heightAt(cx, cz) + item.height, cz);
+    const bird = makeBird(THREE, geos, material);
+    bird.visible = false;
     scene.add(bird);
-    birds.push(item);
+    birds.push({ mesh: bird, cx: 0, cz: 0, placed: false, radius: 35 + random() * 110, height: 22 + random() * 40, speed: 0.16 + random() * 0.18, phase: random() * Math.PI * 2 });
   }
 
-  return { creatures, birds };
+  const creatures = herds.flatMap(h => h.members);
+  return { herds, creatures, birds, random, heightAt, riverX, biomeAt };
 }
 
-export function updateWildlife(state, time, dt, playerX, playerZ, heightAt) {
-  for (const animal of state.creatures) {
-    const mesh = animal.mesh;
-    const dxp = mesh.position.x - playerX;
-    const dzp = mesh.position.z - playerZ;
-    const distance = Math.hypot(dxp, dzp);
-    if (distance < (animal.kind === 'deer' ? 48 : 24)) animal.flee = Math.max(animal.flee, 4.5);
-    animal.flee = Math.max(0, animal.flee - dt);
-    animal.pause -= dt;
+function suitable(state, kind, x, z) {
+  const hab = HABITAT[kind];
+  if (Math.abs(x) > 5500 || Math.abs(z) > 5500) return false;
+  if (!hab.biomes.includes(state.biomeAt(x, z))) return false;
+  if (Math.abs(x - state.riverX(z)) < 40) return false;
+  const y = state.heightAt(x, z);
+  if (y < hab.minY || y > hab.maxY) return false;
+  const slope = Math.max(Math.abs(state.heightAt(x + 4, z) - state.heightAt(x - 4, z)), Math.abs(state.heightAt(x, z + 4) - state.heightAt(x, z - 4))) / 8;
+  return slope < 0.45;
+}
 
-    let targetX, targetZ, speedFactor = 1;
-    if (animal.flee > 0 && distance > 0.01) {
-      targetX = mesh.position.x + dxp / distance * animal.radius * 0.8;
-      targetZ = mesh.position.z + dzp / distance * animal.radius * 0.8;
-      speedFactor = animal.kind === 'deer' ? 4.2 : 2.8;
-    } else {
-      const phase = time * animal.speed * 0.12 + animal.phase;
-      targetX = animal.homeX + Math.cos(phase) * animal.radius;
-      targetZ = animal.homeZ + Math.sin(phase * 0.83) * animal.radius;
-      if (animal.pause <= 0 && Math.sin(phase * 0.37) > 0.94) animal.pause = 3 + Math.abs(Math.sin(phase)) * 5;
-      if (animal.pause > 0) { targetX = mesh.position.x; targetZ = mesh.position.z; speedFactor = 0; }
+// Places a herd somewhere in a ring around the player. After the first
+// placement, spots in front of the camera are avoided so animals never pop in.
+function placeHerd(state, herd, px, pz, viewYaw, first) {
+  const r = state.random;
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const dist = first ? 70 + r() * 330 : 230 + r() * 200;
+    let angle = r() * Math.PI * 2;
+    if (!first && viewYaw !== undefined) {
+      // Camera looks along (-sin yaw, -cos yaw); keep out of a ±65° cone.
+      const viewAngle = Math.atan2(-Math.cos(viewYaw), -Math.sin(viewYaw));
+      let d = Math.atan2(Math.sin(angle - viewAngle), Math.cos(angle - viewAngle));
+      if (Math.abs(d) < 1.15) angle += Math.sign(d || 1) * 1.15;
+    }
+    const x = px + Math.cos(angle) * dist, z = pz + Math.sin(angle) * dist;
+    if (!suitable(state, herd.kind, x, z)) continue;
+    herd.cx = x; herd.cz = z; herd.placed = true; herd.alarm = 0;
+    for (const a of herd.members) {
+      const spread = herd.kind === 'deer' ? 4 + r() * 10 : 1.5 + r() * 3;
+      const ang = r() * Math.PI * 2;
+      a.offX = Math.cos(ang) * spread; a.offZ = Math.sin(ang) * spread;
+      a.mesh.position.set(x + a.offX, state.heightAt(x + a.offX, z + a.offZ), z + a.offZ);
+      a.heading = r() * Math.PI * 2;
+      a.state = 'graze'; a.stateTime = r() * 6; a.speed = 0;
+      a.mesh.visible = true;
+    }
+    return true;
+  }
+  for (const a of herd.members) a.mesh.visible = false;
+  return false;
+}
+
+const angleTo = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
+
+/**
+ * @param state from buildWildlife
+ * @param time elapsed seconds; dt frame seconds
+ * @param playerX, playerZ player position
+ * @param heightAt ground height function
+ * @param [opts] { viewYaw: camera yaw, playerSpeed: m/s over ground }
+ */
+export function updateWildlife(state, time, dt, playerX, playerZ, heightAt, opts = {}) {
+  const r = state.random;
+  const viewYaw = opts.viewYaw;
+  const playerSpeed = opts.playerSpeed || 0;
+  const running = playerSpeed > 6;
+
+  for (const herd of state.herds) {
+    const sp = SPECIES[herd.kind];
+    const dxh = herd.cx - playerX, dzh = herd.cz - playerZ;
+    const herdDist = Math.hypot(dxh, dzh);
+
+    if (!herd.placed || herdDist > 620) {
+      herd.retry -= dt;
+      if (herd.retry <= 0) {
+        if (!placeHerd(state, herd, playerX, playerZ, viewYaw, !herd.placed && time < 5)) herd.retry = 1.5;
+      }
+      if (!herd.placed) continue;
     }
 
-    const vx = targetX - mesh.position.x;
-    const vz = targetZ - mesh.position.z;
-    const length = Math.hypot(vx, vz);
-    const maxStep = (animal.kind === 'deer' ? 1.65 : animal.kind === 'fox' ? 1.15 : 0.75) * speedFactor * dt;
-    if (length > 0.05) {
-      const step = Math.min(length, maxStep);
-      mesh.position.x += vx / length * step;
-      mesh.position.z += vz / length * step;
-      mesh.rotation.y = Math.atan2(vx, vz);
+    // The herd's centre drifts slowly while calm, so grazing animals wander.
+    if (herd.alarm <= 0) {
+      herd.driftAngle += (r() - 0.5) * dt * 0.3;
+      const nx = herd.cx + Math.cos(herd.driftAngle) * dt * 0.25;
+      const nz = herd.cz + Math.sin(herd.driftAngle) * dt * 0.25;
+      if (suitable(state, herd.kind, nx, nz)) { herd.cx = nx; herd.cz = nz; } else herd.driftAngle += Math.PI * 0.5;
     }
-    mesh.position.y = heightAt(mesh.position.x, mesh.position.z);
-    const moving = length > 0.05 && speedFactor > 0;
-    const gait = moving ? Math.sin(time * (animal.flee > 0 ? 13 : 5.5) + animal.phase) : Math.sin(time * 1.5 + animal.phase) * 0.05;
-    animal.mesh.userData.legs.forEach((leg, i) => {
-      const phase = i < 2 ? 0 : Math.PI;
-      leg.rotation.x = gait * (i % 2 ? -1 : 1) * (animal.kind === 'hare' ? 0.55 : 0.34) + Math.sin(phase) * 0.02;
-    });
-    animal.mesh.userData.head.rotation.x = Math.sin(time * 0.8 + animal.phase) * 0.055 + (animal.flee > 0 ? -0.16 : 0);
-    animal.mesh.userData.tail.rotation.x = Math.sin(time * 2 + animal.phase) * 0.12;
-    animal.mesh.userData.tail.rotation.z = Math.sin(time * 1.4 + animal.phase) * 0.08;
-    animal.mesh.userData.body.position.y = moving ? Math.abs(gait) * 0.035 : Math.sin(time * 1.3 + animal.phase) * 0.012;
+    herd.alarm = Math.max(0, herd.alarm - dt);
+
+    for (const a of herd.members) {
+      const mesh = a.mesh;
+      const ud = mesh.userData;
+      const dxp = mesh.position.x - playerX, dzp = mesh.position.z - playerZ;
+      const dist = Math.hypot(dxp, dzp) || 0.01;
+      // Small animals far away are a pixel or two: skip drawing them, and
+      // only nearby animals cast shadows.
+      mesh.visible = dist < (a.kind === 'deer' ? 650 : 260);
+      const wantShadows = dist < 70;
+      if (wantShadows !== a.shadows) { a.shadows = wantShadows; for (const part of a.parts) part.castShadow = wantShadows; }
+      const fleeDist = sp.flee * (running ? 1.7 : 1);
+      const alertDist = sp.alert * (running ? 1.4 : 1);
+
+      // Senses: flee when close (the whole herd goes), alert when nearer.
+      if (dist < fleeDist) herd.alarm = 9;
+      if (herd.alarm > 0 && a.state !== 'flee') { a.state = 'flee'; a.stateTime = herd.alarm; }
+      else if (herd.alarm <= 0 && a.state === 'flee') { a.state = 'graze'; a.stateTime = 3 + r() * 5; }
+      else if (a.state !== 'flee' && dist < alertDist && a.state !== 'alert') { a.state = 'alert'; a.stateTime = 4 + r() * 4; }
+
+      a.stateTime -= dt;
+      let targetSpeed = 0, desired = a.heading;
+      if (a.state === 'flee') {
+        desired = Math.atan2(dxp, dzp) + Math.sin(time * 0.7 + a.phase) * 0.35;
+        targetSpeed = sp.run * (0.85 + 0.15 * Math.sin(a.phase));
+        if (dist > fleeDist * 4.5) herd.alarm = Math.min(herd.alarm, 1);
+      } else if (a.state === 'alert') {
+        desired = Math.atan2(-dxp, -dzp);            // turn to watch the player
+        if (a.stateTime <= 0) { a.state = dist < alertDist ? 'alert' : 'graze'; a.stateTime = 3 + r() * 4; }
+      } else if (a.state === 'walk') {
+        const tx = herd.cx + a.offX - mesh.position.x, tz = herd.cz + a.offZ - mesh.position.z;
+        if (Math.hypot(tx, tz) > 1.5) desired = Math.atan2(tx, tz);
+        targetSpeed = sp.walk;
+        if (a.stateTime <= 0 || Math.hypot(tx, tz) < 1.5) { a.state = 'graze'; a.stateTime = 4 + r() * 8; }
+      } else {
+        // graze: stand, head down; occasionally pick a new spot nearby.
+        if (a.stateTime <= 0) {
+          const spread = herd.kind === 'deer' ? 4 + r() * 12 : 1.5 + r() * 4;
+          const ang = r() * Math.PI * 2;
+          a.offX = Math.cos(ang) * spread; a.offZ = Math.sin(ang) * spread;
+          a.state = 'walk'; a.stateTime = 6 + r() * 4;
+        }
+      }
+
+      // Turn and accelerate smoothly.
+      const turnRate = a.state === 'flee' ? 4 : 1.8;
+      a.heading += THREE_clamp(angleTo(a.heading, desired), -turnRate * dt, turnRate * dt);
+      a.speed += (targetSpeed - a.speed) * Math.min(1, dt * (a.state === 'flee' ? 3 : 1.5));
+      if (a.speed > 0.02) {
+        const nx = mesh.position.x + Math.sin(a.heading) * a.speed * dt;
+        const nz = mesh.position.z + Math.cos(a.heading) * a.speed * dt;
+        if (Math.abs(nx - state.riverX(nz)) > 14 && Math.abs(nx) < 5600 && Math.abs(nz) < 5600) {
+          mesh.position.x = nx; mesh.position.z = nz;
+        } else a.heading += Math.PI * 0.6 * dt * 4;
+      }
+      mesh.position.y = heightAt(mesh.position.x, mesh.position.z);
+      mesh.rotation.y = a.heading;
+
+      // Pose: head down to graze, up when alert or running.
+      const grazeTarget = a.state === 'graze' ? (0.5 + 0.5 * Math.sin(time * 0.35 + a.phase * 3) > 0.25 ? 1 : 0.15) : 0;
+      a.graze += (grazeTarget - a.graze) * Math.min(1, dt * 2.2);
+      const alertLift = a.state === 'alert' ? 1 : 0;
+      ud.neckPivot.rotation.x = a.graze * (a.kind === 'deer' ? 1.75 : 1.1) - alertLift * 0.18 - (a.state === 'flee' ? 0.25 : 0);
+      ud.head.rotation.x = -a.graze * (a.kind === 'deer' ? 0.5 : 0.25) + Math.sin(time * 0.9 + a.phase) * 0.04 * (1 - alertLift);
+      ud.head.rotation.y = a.state === 'alert' ? Math.sin(time * 0.6 + a.phase) * 0.25 : 0;
+      ud.body.rotation.x = a.graze * 0.06;
+
+      const moving = a.speed > 0.15;
+      const gaitRate = a.state === 'flee' ? sp.runGait : sp.gait;
+      a.phase += dt * gaitRate * Math.min(1, a.speed / sp.walk + 0.2) * (moving ? 1 : 0);
+      const stride = moving ? Math.min(1, a.speed / sp.walk) * (a.state === 'flee' ? 0.55 : 0.32) : 0;
+      ud.legs.forEach((leg, i) => {
+        const pair = a.kind === 'hare' || a.state === 'flee' ? (i < 2 ? 0 : Math.PI) : (i === 0 || i === 3 ? 0 : Math.PI);
+        leg.rotation.x = Math.sin(a.phase + pair) * stride * (a.kind === 'hare' ? 1.6 : 1);
+      });
+      const bound = a.state === 'flee' ? Math.abs(Math.sin(a.phase)) * (a.kind === 'deer' ? 0.22 : 0.12) : 0;
+      ud.body.position.y = moving ? bound + Math.abs(Math.sin(a.phase)) * 0.03 : Math.sin(time * 1.3 + a.phase) * 0.008;
+      ud.tail.rotation.x = (a.state === 'flee' && a.kind === 'deer' ? -0.9 : 0) + Math.sin(time * 2 + a.phase) * 0.12;
+      ud.tail.rotation.z = Math.sin(time * 1.4 + a.phase) * 0.1;
+    }
   }
 
   for (const bird of state.birds) {
+    if (!bird.placed || Math.hypot(bird.cx - playerX, bird.cz - playerZ) > 750) {
+      const ang = r() * Math.PI * 2, d = 120 + r() * 480;
+      bird.cx = playerX + Math.cos(ang) * d; bird.cz = playerZ + Math.sin(ang) * d;
+      bird.ground = heightAt(bird.cx, bird.cz);
+      bird.placed = true;
+      bird.mesh.visible = true;
+    }
     const t = time * bird.speed + bird.phase;
     bird.mesh.position.set(
       bird.cx + Math.cos(t) * bird.radius,
-      heightAt(bird.cx, bird.cz) + bird.height + Math.sin(t * 1.7) * 3.5,
+      bird.ground + bird.height + Math.sin(t * 1.7) * 3.5,
       bird.cz + Math.sin(t) * bird.radius
     );
-    bird.mesh.lookAt(bird.mesh.position.x + Math.cos(t + 0.1), bird.mesh.position.y, bird.mesh.position.z + Math.sin(t + 0.1));
-    const flap = Math.sin(time * 9 + bird.phase) * 0.62;
+    bird.mesh.lookAt(bird.mesh.position.x - Math.sin(t), bird.mesh.position.y, bird.mesh.position.z + Math.cos(t));
+    // Flap in bursts, then glide.
+    const flapping = Math.sin(time * 0.5 + bird.phase * 5) > -0.2;
+    const flap = flapping ? Math.sin(time * 9 + bird.phase) * 0.62 : 0.08;
     for (const wing of bird.mesh.userData.wings) wing.wing.rotation.z = wing.side * flap;
   }
 }
+
+function THREE_clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
