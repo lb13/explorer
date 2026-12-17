@@ -37,8 +37,14 @@ uniform float uDetailSpacing;
 uniform float uDetailTexSize;
 float tdFineAt(ivec2 cell) {
   // Integer % is undefined for negatives in GLSL ES, so wrap via floor().
+  // The +0.5 keeps the quotient away from whole numbers: many mobile GPUs
+  // divide by multiplying with an approximate reciprocal, so an exact
+  // multiple of the texture size (e.g. 1148 / 164 = 7) could come out as
+  // 6.9999, wrap to the texel one past the edge and read a height of 0. That
+  // drew a deep, one-cell-wide "trench" every 410 m on phones.
   vec2 c = vec2(cell);
-  ivec2 t = ivec2(c - uDetailTexSize * floor(c / uDetailTexSize));
+  ivec2 t = ivec2(c - uDetailTexSize * floor((c + 0.5) / uDetailTexSize));
+  t = clamp(t, ivec2(0), ivec2(int(uDetailTexSize) - 1));
   return texelFetch(uDetailHeight, t, 0).r;
 }
 // Bilinear ground height at a world position (valid inside the patch).
