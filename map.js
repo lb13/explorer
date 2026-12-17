@@ -54,6 +54,7 @@ const CSS = `
  * @param {number} o.seaLevel
  * @param {()=>{x:number,z:number,yaw:number}} o.getPlayer
  * @param {(open:boolean)=>void} o.onOpenChange
+ * @param {()=>{x:number,z:number,name:string,kind:string}[]} [o.places] named places to label
  * @param {boolean} o.isMobile
  */
 export function createMap(o) {
@@ -214,6 +215,28 @@ export function createMap(o) {
       g.beginPath(); g.moveTo(0, sy); g.lineTo(cssW, sy); g.stroke();
       if (sx > 20 && sx < cssW - 20) g.fillText((k >= 0 ? 'E' : 'W') + Math.abs(k), sx + 3, cssH - 44);
       if (sy > 60 && sy < cssH - 60) g.fillText((k <= 0 ? 'N' : 'S') + Math.abs(k), 6, sy - 3);
+    }
+    // Named places you have found.
+    if (o.places) {
+      g.textBaseline = 'middle';
+      for (const p of o.places()) {
+        const [sx, sy] = toScreen(p.x, p.z);
+        if (sx < -80 || sy < -20 || sx > cssW + 80 || sy > cssH + 20) continue;
+        g.fillStyle = 'rgba(20,18,12,0.85)';
+        g.beginPath();
+        if (p.kind === 'peak') { g.moveTo(sx, sy - 6); g.lineTo(sx + 6, sy + 4); g.lineTo(sx - 6, sy + 4); g.closePath(); }
+        else g.arc(sx, sy, 3.5, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = p.kind === 'lake' ? '#dceaf2' : '#f2ead2';
+        g.beginPath();
+        if (p.kind === 'peak') { g.moveTo(sx, sy - 4); g.lineTo(sx + 4, sy + 3); g.lineTo(sx - 4, sy + 3); g.closePath(); }
+        else g.arc(sx, sy, 2, 0, Math.PI * 2);
+        g.fill();
+        g.font = 'italic 12px Georgia, serif';
+        g.lineWidth = 3; g.strokeStyle = 'rgba(20,24,18,0.75)';
+        g.strokeText(p.name, sx + 8, sy);
+        g.fillText(p.name, sx + 8, sy);
+      }
     }
     // Pins.
     g.font = '600 11px system-ui';

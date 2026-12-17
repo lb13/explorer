@@ -185,6 +185,8 @@ export function createNightlife(o) {
     // ?debug helpers
     launchMeteor(azimuth) { launchMeteor(azimuth); },
     get fireflyLevel() { return flyLevel; },
+    // Direction of a shooting star's head while one is crossing a visible sky.
+    get meteorDir() { return meteor && meteor.t < 1 && headMat.opacity > 0.15 ? dirAt(meteor, meteor.t, new THREE.Vector3()) : null; },
     get night() { return lastNight; }
   };
 }
