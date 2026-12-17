@@ -12,7 +12,7 @@
 // band at its edge it blends to the coarse terrain's own height so the two
 // meet without cracks; the coarse terrain discards its pixels under the patch.
 
-const COARSE_HEIGHT_GLSL = /* glsl */`
+export const COARSE_HEIGHT_GLSL = /* glsl */`
 uniform sampler2D uCoarseHeight;
 uniform float uTerrainSize;
 uniform float uTerrainSeg;

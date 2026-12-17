@@ -1,6 +1,6 @@
 # Explorer
 
-A browser-based, first-person open-world exploration prototype. The current environment is an 11 km wilderness of wooded ridges, open meadows, rocky outcrops, a living river, and roaming wildlife.
+A browser-based, first-person open-world exploration prototype. The current environment is an 11 km wilderness of wooded ridges, open meadows, rocky outcrops, a river network, and roaming wildlife.
 
 The direction is naturalistic scale and atmosphere inspired by classic open-world immersion (quiet exploration, changing light, living landscape) rather than combat or objectives.
 
@@ -9,8 +9,10 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 - Varied terrain built from noise: snow-capped mountain massifs in the west, along the north and in the south-east (peaks near 400 m), fells and lone hills, rolling downs and flat plains, rendered at ~2 m detail around the player
 - A dozen lakes, from a lake district in the south-west to a mountain tarn, with sandy margins and reedy shores. Wade in the shallows; out of your depth you swim
 - Organic regions instead of rectangles: pinewoods on the mountain flanks and in patches, heath on dry ground, wetlands on wet ground and around lakes, broadleaf woods in the lowlands; region colours blend into each other
-- A river carved into the land along its whole course, with banks and a gorge where it crosses the northern range
-- An eastern coast whose beach shelves into the sea, with surf along the waterline
+- A river network: a main river rising in the northern range and three tributaries (one tumbling down from a mountain tarn, two draining lakes), each following the lie of the land, with meanders in the flats, rapids and white water on the steep reaches, and a valley that opens out around it
+- Riverbanks that change with the place: gravel bars on inside bends, earth cut banks on the outside, reedy marsh margins in the wetlands, and steep rock walls where a river cuts through high ground
+- A current that tugs at you when wading and carries you when swimming, strongest mid-stream and over rapids
+- A wandering eastern coast of sandy coves and low rocky headlands, with an estuary where the main river meets the sea
 - Physically placed sun and moon driven by your device's clock **and date**: day length changes with the seasons, the moon shows its real phase, and the stars wheel around the pole
 - Weather that follows the real clock in 45-minute spells: clear, fair, cloudy, overcast, drizzle, rain and morning mist. Cloud decks thicken and drift with the wind, overcast flattens the light, rain falls in streaks and soaks the ground (puddles linger after it stops), mist fills the valleys, and wind strength sways the grass and trees
 - Seasons that follow the real date, as the sun does. Broadleaf woods come into fresh yellow-green leaf in late April. Grass dries golden in late summer. Through October each tree turns gold, orange, red or brown in its own time, and in November the leaves fall, leaving bare twiggy crowns with a few dead leaves hanging on. In winter the grass goes straw-coloured, and the snowline comes down from the peaks to about 100 m, dusting the conifers and burying grass and low plants. It is colder too. Add `?season=MM-DD` to see another time of year
@@ -18,7 +20,8 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 - Dense wind-blown grass around the player, coloured by the land beneath it
 - Forest stands: dense spruce forest in the pinewoods and uplands and broadleaf woods in the lowlands, with needle- and leaf-litter floors. Trees switch from detailed needle/leaf cards to simple shapes beyond ~450 m
 - Instanced woodland (oak, birch, pine, broadleaf), shrubs, ferns, rocks and biome plants, with soft canopy shading and backlit leaves
-- Water that reflects the sky and glints in the sun
+- Water that reflects the sky and glints in the sun, with ripples that flow downstream at the river's own speed, clear shallows where you can see the bed, deep pools that turn dark green, and foam lapping every lake shore and beach
+- Bare, layered rock on cliffs, crags and gorge walls
 - Wildlife that lives around you: deer herds, foxes, hares and birds graze, look up as you approach and bolt if you get close (sooner if you run)
 - Smoothed walking with momentum, slope and wading resistance, stride-matched head-bob and landing dip
 - Procedural soundscape: rain and dripping leaves, gusting wind, leaves, river and surf, birdsong with a dawn chorus, crickets and owls at night; small waves on lake shores, frogs in wet places on warm evenings, and now and then a diver's wail across a lake at dusk
@@ -38,7 +41,9 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | World generation (terrain mesh, river, coast, lakes, vegetation placement), player, HUD, main loop |
+| `index.html` | World generation (terrain mesh, coast, lakes, vegetation placement), player, HUD, main loop |
+| `rivers.js` | River courses (baked least-cost routes), meanders, water levels, rapids, bank types, carving the land, and fast nearest-river queries |
+| `water.js` | Water rendering: shared wave texture and lighting, flowing river ribbons, lake and sea surfaces with depth from the ground below |
 | `landform.js` | The land's shape: mountains, hills, lakes and regions (biomes), from seeded gradient noise |
 | `atmosphere.js` | Sun/moon/star positions, sky dome, shared fog and scattering, light colour script |
 | `seasons.js` | The time of year: date-driven shader uniforms and patches for leaves, conifers, grass, plants and ground (autumn colour, leaf fall, dry grass, snowline) |
@@ -59,7 +64,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 The world is seeded: generation uses a fixed random sequence and the original analytic terrain height, so every tree and rock stays in the same place between visits and on every device (counts never depend on the device; only draw distance and detail do). After generation, objects are settled onto the rendered ground.
 
-Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console; set `window.__explorer.flyHeight = 100` to hover above the ground, or call `window.__explorer.teleport(x, z, yaw, pitch)`. `__explorer.enterCave(id, metres)` puts you inside cave 0–4, and `__explorer.anomalies.summonCaveFigure()` makes sure something is waiting down there. `__explorer.anomalies.summonUfo(pos, true)` and `__explorer.anomalies.summonEmloid(pos, distance, yaw)` bring them to you for testing. `__explorer.setSeason('10-20')` changes the season on the spot. Add `&weather=rain` (or `clear`, `fair`, `cloudy`, `overcast`, `drizzle`, `mist`) to pin the weather.
+Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console; set `window.__explorer.flyHeight = 100` to hover above the ground, or call `window.__explorer.teleport(x, z, yaw, pitch)`. `__explorer.enterCave(id, metres)` puts you inside cave 0–4, and `__explorer.anomalies.summonCaveFigure()` makes sure something is waiting down there. `__explorer.anomalies.summonUfo(pos, true)` and `__explorer.anomalies.summonEmloid(pos, distance, yaw)` bring them to you for testing. `__explorer.setSeason('10-20')` changes the season on the spot. `__explorer.rivers.list` holds every river's samples (position, width, level, speed, rapids, canyon), and `__explorer.player` your position and the current's pull. Add `&weather=rain` (or `clear`, `fair`, `cloudy`, `overcast`, `drizzle`, `mist`) to pin the weather.
 
 Saved in `localStorage`: `explorer.player.v1` (position, and which cave you are in), `explorer.pins.v1` (map pins), `explorer.inventory.v1` (satchel and warmth) `explorer.fires.v1` (campfires) `explorer.journal.v1` (places found and journal entries), `explorer.caves.v1` (how far into each cave you have been), `explorer.caveFigure.v1` (when one was last seen underground) and `explorer.anomalies.v1` (where the lights and Emloids are, and when the next lights are due).
 
