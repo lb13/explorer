@@ -578,7 +578,7 @@ export function createSurvival(THREE, o) {
     } else light.intensity = 0;
 
     // Warmth.
-    const ambient = Math.max(0, Math.min(1, 0.3 + 0.75 * env.daylight - 0.3 * env.rain - 0.15 * env.wind - 0.35 * env.altitude - 0.12 * env.mist - (env.wading ? 0.5 : 0)));
+    const ambient = Math.max(0, Math.min(1, 0.3 + 0.75 * env.daylight - 0.3 * env.rain - 0.15 * env.wind - 0.35 * env.altitude - 0.12 * env.mist - 0.15 * (env.winter || 0) - (env.wading ? 0.5 : 0)));
     const target = Math.min(1, ambient + fireHeat * 1.2);
     // Cooling takes a few minutes to bite; a fire warms you within half a minute.
     const tau = target < warmth ? 360 : fireHeat > 0.15 ? 20 : 150;

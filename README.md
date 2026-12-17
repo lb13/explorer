@@ -13,6 +13,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 - An eastern coast whose beach shelves into the sea, with surf along the waterline
 - Physically placed sun and moon driven by your device's clock **and date**: day length changes with the seasons, the moon shows its real phase, and the stars wheel around the pole
 - Weather that follows the real clock in 45-minute spells: clear, fair, cloudy, overcast, drizzle, rain and morning mist. Cloud decks thicken and drift with the wind, overcast flattens the light, rain falls in streaks and soaks the ground (puddles linger after it stops), mist fills the valleys, and wind strength sways the grass and trees
+- Seasons that follow the real date, as the sun does. Broadleaf woods come into fresh yellow-green leaf in late April. Grass dries golden in late summer. Through October each tree turns gold, orange, red or brown in its own time, and in November the leaves fall, leaving bare twiggy crowns with a few dead leaves hanging on. In winter the grass goes straw-coloured, and the snowline comes down from the peaks to about 100 m, dusting the conifers and burying grass and low plants. It is colder too. Add `?season=MM-DD` to see another time of year
 - Gradient sky, sun disk and halo, and height-based aerial haze shared by every surface, so distant ridges fade into the horizon and valleys hold mist
 - Dense wind-blown grass around the player, coloured by the land beneath it
 - Forest stands: dense spruce forest in the pinewoods and uplands and broadleaf woods in the lowlands, with needle- and leaf-litter floors. Trees switch from detailed needle/leaf cards to simple shapes beyond ~450 m
@@ -40,6 +41,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 | `index.html` | World generation (terrain mesh, river, coast, lakes, vegetation placement), player, HUD, main loop |
 | `landform.js` | The land's shape: mountains, hills, lakes and regions (biomes), from seeded gradient noise |
 | `atmosphere.js` | Sun/moon/star positions, sky dome, shared fog and scattering, light colour script |
+| `seasons.js` | The time of year: date-driven shader uniforms and patches for leaves, conifers, grass, plants and ground (autumn colour, leaf fall, dry grass, snowline) |
 | `weather.js`, `rain.js` | Clock-seeded weather state; GPU rain streaks around the camera |
 | `forests.js` | Forest stand map, conifer needle-card model, forest planting and per-tree LOD |
 | `terrain-detail.js` | ~2 m terrain around the player (wrap-around height texture), blended into the coarse 13 m terrain |
@@ -57,7 +59,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 The world is seeded: generation uses a fixed random sequence and the original analytic terrain height, so every tree and rock stays in the same place between visits and on every device (counts never depend on the device; only draw distance and detail do). After generation, objects are settled onto the rendered ground.
 
-Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console; set `window.__explorer.flyHeight = 100` to hover above the ground, or call `window.__explorer.teleport(x, z, yaw, pitch)`. `__explorer.enterCave(id, metres)` puts you inside cave 0–4, and `__explorer.anomalies.summonCaveFigure()` makes sure something is waiting down there. `__explorer.anomalies.summonUfo(pos, true)` and `__explorer.anomalies.summonEmloid(pos, distance, yaw)` bring them to you for testing. Add `&weather=rain` (or `clear`, `fair`, `cloudy`, `overcast`, `drizzle`, `mist`) to pin the weather.
+Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console; set `window.__explorer.flyHeight = 100` to hover above the ground, or call `window.__explorer.teleport(x, z, yaw, pitch)`. `__explorer.enterCave(id, metres)` puts you inside cave 0–4, and `__explorer.anomalies.summonCaveFigure()` makes sure something is waiting down there. `__explorer.anomalies.summonUfo(pos, true)` and `__explorer.anomalies.summonEmloid(pos, distance, yaw)` bring them to you for testing. `__explorer.setSeason('10-20')` changes the season on the spot. Add `&weather=rain` (or `clear`, `fair`, `cloudy`, `overcast`, `drizzle`, `mist`) to pin the weather.
 
 Saved in `localStorage`: `explorer.player.v1` (position, and which cave you are in), `explorer.pins.v1` (map pins), `explorer.inventory.v1` (satchel and warmth) `explorer.fires.v1` (campfires) `explorer.journal.v1` (places found and journal entries), `explorer.caves.v1` (how far into each cave you have been), `explorer.caveFigure.v1` (when one was last seen underground) and `explorer.anomalies.v1` (where the lights and Emloids are, and when the next lights are due).
 
