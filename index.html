@@ -81,7 +81,8 @@ import { buildWildlife, updateWildlife } from './wildlife.js';
 import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
 import { createNightlife } from './nightlife.js';
-import { createJournal } from './journal.js';
+import { createRuins } from './ruins.js';
+import { createJournal, findPeaks } from './journal.js';
 import { createCaves, TERRAIN_GLSL as CAVE_TERRAIN_GLSL } from './caves.js';
 import { createWeather } from './weather.js';
 import { createRain } from './rain.js';
@@ -1248,6 +1249,14 @@ leafFarMats.forEach(m => seasons.apply(m, 'leafFar'));
 grassMats.forEach(m => seasons.apply(m, 'grass'));
 [shrub.material, ...biomeAssets.windMaterials].forEach(m => seasons.apply(m, 'plant'));
 
+// The people who were here before: ruins, waystones, an orchard gone wild,
+// and twelve things they left behind (ruins.js).
+const summits = findPeaks(analyticHeight, SIZE / 2 - 200);
+const ruins = createRuins(THREE, {
+  scene, heightAt, isWet: (wx, wz) => waterSurfaceAt(wx, wz) > -Infinity, addCollider, rivers,
+  lakes: landform.lakes, lakeRadius: landform.lakeRadius, landmarks: landmarkSites, caves: caveSites, peaks: summits, isMobile
+});
+
 // Small props only need drawing nearby; grass uses small cells so its cut-off is tight.
 grassMeshes.forEach(m => { m.userData.drawDistance = isMobile ? 220 : 340; m.userData.cellSize = 260; });
 flowerMeshes.forEach(m => { m.userData.drawDistance = isMobile ? 180 : 280; m.userData.cellSize = 400; });
@@ -1377,7 +1386,7 @@ const actTouch = document.getElementById('actTouch');
 const anomalies = createAnomalies(THREE, {
   scene, heightAt,
   isWet: (ax, az) => waterSurfaceAt(ax, az) > renderedHeight(ax, az) - 0.3,
-  pointsOfInterest: () => [...landform.lakes, ...landmarkSites, ...caveSites, ...survival.fires],
+  pointsOfInterest: () => [...landform.lakes, ...landmarkSites, ...caveSites, ...ruins.places, ...survival.fires],
   cavePoint: (id, s) => caves.pointAt(id, s),
   onCaveFigure(id, fx, fz, how) {
     if (!journal) return;
@@ -1427,9 +1436,10 @@ document.getElementById('bagToggle').addEventListener('click', e => { e.preventD
 journal = createJournal(THREE, {
   height: analyticHeight, lakes: landform.lakes, lakeRadius: landform.lakeRadius,
   landmarks: landmarkSites, caves: caveSites, worldHalf: SIZE / 2 - 200,
+  peaks: summits, ruins: ruins.places, findCount: ruins.findCount,
   onOpenChange: open => { if (open) { fieldMap.close(); survival.closeBag(); } onUiChange(open); }
 });
-if (window.__explorer) Object.assign(window.__explorer, { seasons, setSeason(mmdd) { seasons.setOverride(mmdd); seasonTimer = 0; }, fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, journal, audioSystem, landform });
+if (window.__explorer) Object.assign(window.__explorer, { seasons, setSeason(mmdd) { seasons.setOverride(mmdd); seasonTimer = 0; }, fieldMap, survival, findColliders, findGatherSpots, get anomalies() { return anomalies; }, nightlife, journal, audioSystem, landform, ruins });
 let lastPlayerSave = 0;
 function savePlayerPosition() {
   try {
@@ -1861,6 +1871,7 @@ function animate() {
   updateChunkVisibility(distanceChunks, camera.position);
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed });
   journal.update(dt, { camera, player: { x, z }, wildlife, anomalies, nightlife, torchOn });
+  ruins.update(dt, { camera, player: { x, z }, date: localNow, atmo, journal, anomalies, torchOn, debugEvent: window.__explorer && window.__explorer.ruinsEvent });
   // Caves: a word about the dark, and the deep chamber in the journal.
   if (caves.inCave) {
     const cave = caves.state.cave;

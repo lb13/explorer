@@ -55,6 +55,35 @@ const UFO_NOTES = ['A light moving fast and low across the sky. No sound at all.
   'A light zig-zagging over the hills. No aircraft moves like that.',
   'Something white and smooth, long like a pill, glowing from within. No wings, no noise.'];
 
+/** The highest summits: local maxima on a 100 m grid, well apart, refined. */
+export function findPeaks(height, worldHalf, max = PEAK_NAMES.length) {
+  const STEP = 100, N = Math.floor(worldHalf * 2 / STEP);
+  const hs = new Float32Array((N + 1) * (N + 1));
+  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) hs[j * (N + 1) + i] = height(-worldHalf + i * STEP, -worldHalf + j * STEP);
+  const cands = [];
+  for (let j = 3; j <= N - 3; j++) for (let i = 3; i <= N - 3; i++) {
+    const h = hs[j * (N + 1) + i];
+    if (h < 140) continue;
+    let top = true;
+    for (let dj = -3; dj <= 3 && top; dj++) for (let di = -3; di <= 3; di++) if ((di || dj) && hs[(j + dj) * (N + 1) + i + di] >= h) { top = false; break; }
+    if (top) cands.push({ x: -worldHalf + i * STEP, z: -worldHalf + j * STEP, h });
+  }
+  cands.sort((a, b) => b.h - a.h);
+  const peaks = [];
+  for (const c of cands) {
+    if (peaks.length >= max) break;
+    if (peaks.every(p => Math.hypot(p.x - c.x, p.z - c.z) > 1100)) peaks.push(c);
+  }
+  return peaks.map(p => {
+    let best = p;
+    for (let dz = -90; dz <= 90; dz += 15) for (let dx = -90; dx <= 90; dx += 15) {
+      const h = height(p.x + dx, p.z + dz);
+      if (h > best.h) best = { x: p.x + dx, z: p.z + dz, h };
+    }
+    return best;
+  });
+}
+
 function hash(i) { let s = (i * 2654435761) >>> 0; s ^= s >>> 15; s = Math.imul(s, 2246822519) >>> 0; s ^= s >>> 13; return s >>> 0; }
 const pick = (list, i) => list[hash(i) % list.length];
 
@@ -78,35 +107,10 @@ export function createJournal(THREE, o) {
   o.lakes.forEach((L, i) => places.push({ id: 'lake' + i, kind: 'lake', name: LAKE_NAMES[i % LAKE_NAMES.length], x: L.x, z: L.z, lake: L, note: pick(LAKE_NOTES, i) }));
   o.landmarks.forEach((s, i) => places.push({ id: 'mark' + i, kind: 'landmark', name: s.name, x: s.x, z: s.z, reach: 70, note: 'Old stones, set up by someone long ago.' }));
   o.caves.forEach((s, i) => places.push({ id: 'cave' + i, kind: 'cave', name: CAVE_NAMES[i % CAVE_NAMES.length], x: s.x, z: s.z, reach: 45, note: pick(CAVE_NOTES, i) }));
-  // The highest summits: local maxima on a 100 m grid, well apart.
-  {
-    const STEP = 100, N = Math.floor(o.worldHalf * 2 / STEP);
-    const hs = new Float32Array((N + 1) * (N + 1));
-    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) hs[j * (N + 1) + i] = o.height(-o.worldHalf + i * STEP, -o.worldHalf + j * STEP);
-    const cands = [];
-    for (let j = 3; j <= N - 3; j++) for (let i = 3; i <= N - 3; i++) {
-      const h = hs[j * (N + 1) + i];
-      if (h < 140) continue;
-      let top = true;
-      for (let dj = -3; dj <= 3 && top; dj++) for (let di = -3; di <= 3; di++) if ((di || dj) && hs[(j + dj) * (N + 1) + i + di] >= h) { top = false; break; }
-      if (top) cands.push({ x: -o.worldHalf + i * STEP, z: -o.worldHalf + j * STEP, h });
-    }
-    cands.sort((a, b) => b.h - a.h);
-    const peaks = [];
-    for (const c of cands) {
-      if (peaks.length >= PEAK_NAMES.length) break;
-      if (peaks.every(p => Math.hypot(p.x - c.x, p.z - c.z) > 1100)) peaks.push(c);
-    }
-    // Refine each summit on a finer grid.
-    peaks.forEach((p, i) => {
-      let best = p;
-      for (let dz = -90; dz <= 90; dz += 15) for (let dx = -90; dx <= 90; dx += 15) {
-        const h = o.height(p.x + dx, p.z + dz);
-        if (h > best.h) best = { x: p.x + dx, z: p.z + dz, h };
-      }
-      places.push({ id: 'peak' + i, kind: 'peak', name: PEAK_NAMES[i], x: best.x, z: best.z, h: best.h, reach: 55, note: pick(PEAK_NOTES, i) });
-    });
-  }
+  (o.peaks || findPeaks(o.height, o.worldHalf)).forEach((p, i) =>
+    places.push({ id: 'peak' + i, kind: 'peak', name: PEAK_NAMES[i], x: p.x, z: p.z, h: p.h, reach: 55, note: pick(PEAK_NOTES, i) }));
+  // Ruins of the people who lived here (ruins.js).
+  for (const r of o.ruins || []) places.push({ reach: 40, ...r, kind: 'ruin' });
 
   // ── Saved state ──────────────────────────────────────────────────
   let state = { found: {}, entries: [], seen: {} };
@@ -137,8 +141,8 @@ export function createJournal(THREE, o) {
   const root = document.createElement('div');
   root.id = 'journal';
   root.innerHTML = `<div class="card"><button class="close">CLOSE · J</button><h2>FIELD JOURNAL</h2><div class="sum"></div>
-    <div class="tabs"><button data-f="all" class="on">ALL</button><button data-f="place">PLACES</button><button data-f="wildlife">WILDLIFE</button><button data-f="sky">SKY</button><button data-f="strange">UNEXPLAINED</button></div>
-    <div class="list"></div><div class="keys">Reaching a named place, meeting an animal, or seeing something odd writes it here.</div></div>`;
+    <div class="tabs"><button data-f="all" class="on">ALL</button><button data-f="place">PLACES</button><button data-f="wildlife">WILDLIFE</button><button data-f="sky">SKY</button><button data-f="find">FINDS</button><button data-f="strange">UNEXPLAINED</button></div>
+    <div class="list"></div><div class="keys">Reaching a named place, finding something old, meeting an animal, or seeing something odd writes it here.</div></div>`;
   document.body.appendChild(root);
   const list = root.querySelector('.list'), sum = root.querySelector('.sum');
   let filter = 'all', isOpen = false;
@@ -163,11 +167,12 @@ export function createJournal(THREE, o) {
   }
   function render() {
     const nFound = places.filter(p => state.found[p.id]).length;
-    const kinds = ['lake', 'peak', 'cave', 'landmark'].map(k => {
+    const kinds = ['lake', 'peak', 'cave', 'landmark', 'ruin'].map(k => {
       const all = places.filter(p => p.kind === k), f = all.filter(p => state.found[p.id]).length;
-      return `${f}/${all.length} ${k === 'landmark' ? 'stones' : k + 's'}`;
-    });
-    sum.textContent = `Places found ${nFound} of ${places.length} · ${kinds.join(' · ')}`;
+      return all.length ? `${f}/${all.length} ${k === 'landmark' ? 'stones' : k + 's'}` : '';
+    }).filter(Boolean);
+    const finds = o.findCount ? ` · ${Object.keys(state.seen).filter(k => k.startsWith('find:')).length}/${o.findCount} finds` : '';
+    sum.textContent = `Places found ${nFound} of ${places.length} · ${kinds.join(' · ')}${finds}`;
     const items = state.entries.filter(e => filter === 'all' || e.kind === filter).slice().reverse();
     list.innerHTML = items.length ? items.map(e => `<div class="e"><b>${esc(e.title)}</b>${e.note ? `<p>${esc(e.note)}</p>` : ''}<small>${when(e.t)} · ${e.x >= 0 ? 'E' : 'W'}${Math.abs(e.x)} ${e.z <= 0 ? 'N' : 'S'}${Math.abs(e.z)}</small></div>`).join('')
       : `<div class="empty">Nothing written yet.</div>`;
@@ -220,7 +225,7 @@ export function createJournal(THREE, o) {
         if (reached) {
           state.found[p.id] = Date.now();
           add('place', p.name, p.note, p.x, p.z);
-          showBanner('DISCOVERED', p.name, { lake: 'Lake', peak: `Summit · ${Math.round(p.h)} m`, cave: 'Cave', landmark: 'Standing stones' }[p.kind]);
+          showBanner('DISCOVERED', p.name, { lake: 'Lake', peak: `Summit · ${Math.round(p.h)} m`, cave: 'Cave', landmark: 'Standing stones', ruin: p.sub || 'Ruin' }[p.kind]);
         }
       }
     }
@@ -309,6 +314,10 @@ export function createJournal(THREE, o) {
 
   return {
     update, open, close, toggle, record,
+    /** Whether something has been recorded under this key. */
+    has: key => !!state.seen[key],
+    /** A banner without a journal entry. */
+    banner: (small, big, sub) => showBanner(small, big, sub),
     placeName: id => (places.find(p => p.id === id) || {}).name,
     get isOpen() { return isOpen; },
     places,
