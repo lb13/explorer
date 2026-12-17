@@ -1347,7 +1347,7 @@ const survival = createSurvival(THREE, {
   }
 });
 const actTouch = document.getElementById('actTouch');
-if (hasTouch && isMobile) document.getElementById('hint').textContent = 'Left stick to move · drag to look · GATHER near trees and rocks · BAG and MAP at the top';
+if (hasTouch && isMobile) document.getElementById('hint').textContent = 'Stick to move · drag to look · MAP and BAG top right';
 actTouch.addEventListener('click', e => { e.preventDefault(); survival.interact(); });
 document.getElementById('mapToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (survival.bagOpen) survival.closeBag(); fieldMap.toggle(); });
 document.getElementById('bagToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (fieldMap.isOpen) fieldMap.close(); survival.toggleBag(); });
