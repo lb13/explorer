@@ -457,7 +457,8 @@ export function createAudioSystem() {
    * @param {number} o.dt
    * @param {number} o.daylight 0–1
    * @param {number} [o.dawn] 0–1, peaks around sunrise (dawn chorus)
-   * @param {number} [o.river] 0–1 closeness to the river
+   * @param {number} [o.river] 0–1 closeness to the river (and how loud it is)
+   * @param {number} [o.rapids] 0–1 white water nearby: brighter, more babble
    * @param {number} [o.coast] 0–1 closeness to the sea
    * @param {number} [o.nearWater] legacy: used for river if river not given
    * @param {number} [o.trees] 0–1 woodland cover around the player
@@ -523,8 +524,9 @@ export function createAudioSystem() {
     }
 
     river.gain.setTargetAtTime(0.42 * riverNear * riverNear * outside, now, 0.5);
-    riverFilter.frequency.setTargetAtTime(700 + riverNear * 1300, now, 0.5);
-    babble.gain.setTargetAtTime(0.06 * Math.pow(riverNear, 3) * (0.6 + 0.4 * Math.sin(now * 2.3) * Math.sin(now * 0.7)), now, 0.08);
+    const rapids = clamp01(o.rapids ?? 0) * outside;
+    riverFilter.frequency.setTargetAtTime(700 + riverNear * 1300 + rapids * 1800, now, 0.5);
+    babble.gain.setTargetAtTime((0.06 * Math.pow(riverNear, 3) + 0.12 * rapids) * (0.6 + 0.4 * Math.sin(now * 2.3) * Math.sin(now * 0.7)), now, 0.08);
 
     // Surf: each wave builds, breaks and drains over about nine seconds.
     wavePhase += dt / range(8.5, 9.5);

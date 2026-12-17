@@ -105,7 +105,7 @@ function makeFernGeometry(THREE) {
   return geo;
 }
 
-export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addCollider, isMobile }) {
+export function buildEnvironmentAssets(THREE, { scene, heightAt, riverDistance, addCollider, isMobile }) {
   const rand = seededRandom(91373);
   const barkMap = makeNoiseTexture(THREE, 'bark', 31);
   const rockMap = makeNoiseTexture(THREE, 'rock', 47);
@@ -140,7 +140,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
   // Fallen trunks and cut stumps are clustered in older woodland, away from the river edge.
   for (let i = 0; i < logCount + stumpCount; i++) {
     const x = (rand() - 0.5) * 2800, z = (rand() - 0.5) * 2800;
-    if (Math.abs(x - riverX(z)) < 34) continue;
+    if (riverDistance(x, z) < 34) continue;
     const h = heightAt(x, z);
     if (h > 140 || h < -1) continue;
     const woodland = 0.25 + Math.max(0, Math.sin(x * 0.0017) * Math.cos(z * 0.0014)) * 0.55;
@@ -174,7 +174,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
 
   for (let i = 0; i < fernCount; i++) {
     const x = (rand() - 0.5) * 3000, z = (rand() - 0.5) * 3000;
-    if (Math.abs(x - riverX(z)) < 20) continue;
+    if (riverDistance(x, z) < 20) continue;
     const h = heightAt(x, z);
     if (h > 130 || h < -1) continue;
     const density = 0.45 + Math.max(0, Math.sin(x * 0.002) * Math.cos(z * 0.0018)) * 0.5;
@@ -190,7 +190,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
 
   for (let i = 0; i < pebbleCount; i++) {
     const x = (rand() - 0.5) * 3200, z = (rand() - 0.5) * 3200;
-    if (Math.abs(x - riverX(z)) > 42 && rand() > 0.18) continue;
+    if (riverDistance(x, z) > 42 && rand() > 0.18) continue;
     const h = heightAt(x, z);
     const s = 0.12 + rand() * 0.42;
     dummy.position.set(x, h + s * 0.35, z);
@@ -202,7 +202,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
   const mossCount = 360;
   for (let i = 0; i < mossCount; i++) {
     const x = (rand() - 0.5) * 2600, z = (rand() - 0.5) * 2600;
-    if (Math.abs(x - riverX(z)) < 24) continue;
+    if (riverDistance(x, z) < 24) continue;
     const h = heightAt(x, z);
     if (h > 110) continue;
     const s = 0.25 + rand() * 0.7;

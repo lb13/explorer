@@ -63,7 +63,7 @@ transformed.z += cos(treeWorld.z * 0.026 + uTreeWind * 0.83) * 0.10 * treeFlex;
   };
 }
 
-export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity, biomeAt, addCollider, isMobile }) {
+export function buildTreeSpecies(THREE, { scene, heightAt, riverDistance, forestDensity, biomeAt, addCollider, isMobile }) {
   const random = rng(481516);
   // Cover a much larger portion of the 12 km world while staying performant
   // Same trees on every device (the layout must not depend on it).
@@ -104,7 +104,7 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
     attempts++;
     const x = (random() - 0.5) * spread;
     const z = (random() - 0.5) * spread;
-    if (Math.abs(x - riverX(z)) < 42) continue;
+    if (riverDistance(x, z) < 42) continue;
     const ground = heightAt(x, z);
     if (ground < 1.5 || ground > 130) continue;
     const biome = biomeAt ? biomeAt(x, z) : 'temperate';

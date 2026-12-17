@@ -47,9 +47,10 @@ function makeNoise(seed) {
 
 /**
  * @param {object} o
- * @param {(x:number,z:number)=>number} o.riverDistanceAt
+ * @param {(x:number,z:number)=>number} o.riverDistanceAt  distance from the main river
+ * @param {(x:number,z:number)=>number} [o.valleyDistanceAt]  how far outside its valley (mountains part for it)
  */
-export function createLandform({ riverDistanceAt }) {
+export function createLandform({ riverDistanceAt, valleyDistanceAt = riverDistanceAt }) {
   const nWarpA = makeNoise(0x1a2b), nWarpB = makeNoise(0x2b3c);
   const nRidge = makeNoise(0x3c4d), nHill = makeNoise(0x4d5e), nRough = makeNoise(0x5e6f);
   const nDetail = makeNoise(0x6f70), nRegion = makeNoise(0x7081), nWet = makeNoise(0x8192), nPine = makeNoise(0x92a3);
@@ -96,7 +97,7 @@ export function createLandform({ riverDistanceAt }) {
     // Lone hills anywhere.
     m = Math.max(m, 0.42 * smooth(0.25, 0.65, nRegion(x / 1700 + 5.2, z / 1700 - 3.1)));
     m *= 1 - smooth(3300, 4300, x);
-    m *= smooth(160, 950, riverDistanceAt(x, z));
+    m *= smooth(160, 950, valleyDistanceAt(x, z));
     return m;
   }
 
@@ -182,7 +183,9 @@ export function createLandform({ riverDistanceAt }) {
         const beach = L.level + 0.25 + t * 0.05;
         const w = smooth(0, 200, t);
         h = beach + (h - beach) * w;
-        h = Math.max(h, L.level + 0.4 - t * 0.025);
+        // The bank is a lip ~25 m wide, then falls away steeply (a moraine
+        // below a mountain tarn) to meet the land well inside the shore band.
+        h = Math.max(h, L.level + 0.4 - t * 0.025 - Math.max(0, t - 25) * 0.55);
       }
     }
     return h;

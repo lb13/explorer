@@ -54,7 +54,7 @@ function tuftGeometry(THREE, blades, height, width, lean = 0.18) {
   return g;
 }
 
-export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMobile }) {
+export function buildBiomeAssets(THREE, { scene, heightAt, riverDistance, biomeAt, isMobile }) {
   const random = rng(0x6b10b3 ^ 0x51a7c0de);
   const mobile = !!isMobile;
   const counts = {
@@ -107,7 +107,7 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
       const x=(random()-0.5)*11200, z=(random()-0.5)*11200;
       if (biomeAt(x,z)!==biome) continue;
       const y=heightAt(x,z);
-      if (Math.abs(x-riverX(z))<24) continue;
+      if (riverDistance(x, z)<24) continue;
       if (!place(x,z,y,random)) continue;
       made++;
     }

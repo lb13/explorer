@@ -207,7 +207,7 @@ const HABITAT = {
   hare: { biomes: ['heath', 'wetlands', 'temperate', 'highlands'], minY: 0.5, maxY: 120 }
 };
 
-export function buildWildlife(THREE, { scene, heightAt, riverX, biomeAt, isMobile, isWater = () => false }) {
+export function buildWildlife(THREE, { scene, heightAt, riverDistance, biomeAt, isMobile, isWater = () => false }) {
   const random = rng(0x71d11fe);
   const sphere = new THREE.SphereGeometry(1, isMobile ? 8 : 12, isMobile ? 6 : 8);
   const geos = {
@@ -253,14 +253,14 @@ export function buildWildlife(THREE, { scene, heightAt, riverX, biomeAt, isMobil
   }
 
   const creatures = herds.flatMap(h => h.members);
-  return { herds, creatures, birds, random, heightAt, riverX, biomeAt, isWater };
+  return { herds, creatures, birds, random, heightAt, riverDistance, biomeAt, isWater };
 }
 
 function suitable(state, kind, x, z) {
   const hab = HABITAT[kind];
   if (Math.abs(x) > 5500 || Math.abs(z) > 5500) return false;
   if (!hab.biomes.includes(state.biomeAt(x, z))) return false;
-  if (Math.abs(x - state.riverX(z)) < 40 || state.isWater(x, z)) return false;
+  if (state.riverDistance(x, z) < 40 || state.isWater(x, z)) return false;
   const y = state.heightAt(x, z);
   if (y < hab.minY || y > hab.maxY) return false;
   const slope = Math.max(Math.abs(state.heightAt(x + 4, z) - state.heightAt(x - 4, z)), Math.abs(state.heightAt(x, z + 4) - state.heightAt(x, z - 4))) / 8;
@@ -385,7 +385,7 @@ export function updateWildlife(state, time, dt, playerX, playerZ, heightAt, opts
       if (a.speed > 0.02) {
         const nx = mesh.position.x + Math.sin(a.heading) * a.speed * dt;
         const nz = mesh.position.z + Math.cos(a.heading) * a.speed * dt;
-        if (Math.abs(nx - state.riverX(nz)) > 14 && !state.isWater(nx, nz) && Math.abs(nx) < 5600 && Math.abs(nz) < 5600) {
+        if (state.riverDistance(nx, nz) > 14 && !state.isWater(nx, nz) && Math.abs(nx) < 5600 && Math.abs(nz) < 5600) {
           mesh.position.x = nx; mesh.position.z = nz;
         } else a.heading += Math.PI * 0.6 * dt * 4;
       }
