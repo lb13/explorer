@@ -1,0 +1,67 @@
+name: Audio asset request
+description: Request a new recorded sound or audio behaviour for Explorer.
+title: "[Audio] "
+labels: ["audio"]
+body:
+  - type: textarea
+    id: gameplay_context
+    attributes:
+      label: Gameplay context
+      description: Where and when should the player hear this? What is happening in the world?
+      placeholder: A small campfire beside a forest clearing at night.
+    validations:
+      required: true
+  - type: dropdown
+    id: category
+    attributes:
+      label: Category
+      options:
+        - Footsteps / movement
+        - Campfire / firewood
+        - Wildlife
+        - Biome ambience
+        - Weather
+        - Water
+        - Interaction / foley
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: sound_description
+    attributes:
+      label: Sound description
+      description: Describe the sound itself, including realism, distance, variation and mood. Do not attach unlicensed audio.
+    validations:
+      required: true
+  - type: dropdown
+    id: playback
+    attributes:
+      label: Playback type
+      options:
+        - Seamless loop
+        - One-shot
+        - Randomised one-shots
+        - Layered ambience
+        - Positional / 3D source
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: conditions
+    attributes:
+      label: World conditions
+      description: Biome, time of day, weather, distance, player movement, fire state, etc.
+  - type: textarea
+    id: references
+    attributes:
+      label: Reference / acceptance criteria
+      description: What should a good result sound like? Include public reference links and explain the desired qualities, not copied recordings.
+  - type: checkboxes
+    id: rights
+    attributes:
+      label: Rights and review
+      options:
+        - label: I understand that a source and licence must be verified before an asset is integrated.
+          required: true
+        - label: I have not attached audio unless its licence explicitly permits sharing with the project team and tools.
+          required: true
