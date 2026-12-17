@@ -106,7 +106,7 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
     const z = (random() - 0.5) * spread;
     if (Math.abs(x - riverX(z)) < 42) continue;
     const ground = heightAt(x, z);
-    if (ground < 1.5 || ground > 34) continue;
+    if (ground < 1.5 || ground > 130) continue;
     const biome = biomeAt ? biomeAt(x, z) : 'temperate';
     if (biome === 'coast' || biome === 'alpine') continue;
     const density = forestDensity(x, z);

@@ -114,7 +114,7 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
   };
 
   sample('wetlands', counts.reeds, (x,z,y,r) => {
-    if (y < -1 || y > 18 || r() < 0.13) return false;
+    if (y < -1 || y > 90 || r() < 0.13) return false;
     const s=0.65+r()*1.05;
     dummy.position.set(x,y+0.02,z); dummy.scale.set(s,s,s);
     dummy.rotation.set((r()-0.5)*0.16,r()*6.28,(r()-0.5)*0.16);
@@ -122,7 +122,7 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
     return true;
   });
   sample('wetlands', counts.cattails, (x,z,y,r) => {
-    if (y < -0.5 || y > 12 || r() < 0.58) return false;
+    if (y < -0.5 || y > 80 || r() < 0.58) return false;
     const h=1.3+r()*1.3, a=r()*6.28, ox=Math.cos(a)*0.2, oz=Math.sin(a)*0.2;
     dummy.position.set(x+ox,y+h*0.5,z+oz); dummy.scale.set(1,h,1);
     dummy.rotation.set(0,a,0); dummy.updateMatrix(); cattailStems.setMatrixAt(cs++,dummy.matrix);
@@ -131,14 +131,14 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
     return true;
   });
   sample('heath', counts.heather, (x,z,y,r) => {
-    if (y < 0 || y > 28 || r() < 0.18) return false;
+    if (y < 0 || y > 130 || r() < 0.18) return false;
     const s=0.55+r()*1.0;
     dummy.position.set(x,y+s*0.34,z); dummy.scale.set(s*1.35,s*0.72,s);
     dummy.rotation.set(0,r()*6.28,0); dummy.updateMatrix(); heather.setMatrixAt(ha++,dummy.matrix);
     return true;
   });
   sample('heath', counts.heatherBloom, (x,z,y,r) => {
-    if (y < 0 || y > 28 || r() < 0.32) return false;
+    if (y < 0 || y > 130 || r() < 0.32) return false;
     const a=r()*6.28, radius=r()*0.75, s=0.55+r()*0.7;
     dummy.position.set(x+Math.cos(a)*radius,y+0.48+r()*0.42,z+Math.sin(a)*radius);
     dummy.scale.setScalar(s); dummy.rotation.set(r(),r()*6.28,r()); dummy.updateMatrix();
@@ -146,14 +146,14 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
     return true;
   });
   sample('alpine', counts.alpine, (x,z,y,r) => {
-    if (y < 12 || y > 66 || r() < 0.18) return false;
+    if (y < 50 || y > 240 || r() < 0.18) return false;
     const s=0.28+r()*0.62;
     dummy.position.set(x,y+s*0.25,z); dummy.scale.set(s*1.3,s*0.5,s);
     dummy.rotation.set(r()*0.18,r()*6.28,r()*0.18); dummy.updateMatrix();
     alpine.setMatrixAt(ac++,dummy.matrix); return true;
   });
   sample('alpine', counts.scree, (x,z,y,r) => {
-    if (y < 18 || y > 76 || r() < 0.35) return false;
+    if (y < 60 || y > 330 || r() < 0.35) return false;
     const s=0.35+r()*1.15;
     dummy.position.set(x,y+s*0.22,z); dummy.scale.set(s*1.4,s*0.8,s);
     dummy.rotation.set(r(),r()*6.28,r()); dummy.updateMatrix();

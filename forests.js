@@ -48,10 +48,10 @@ export function makeStandMap({ biomeAt, riverDistanceAt }) {
     if (biome === 'coast' || biome === 'heath' || biome === 'wetlands') return out;
     const n = standNoise(x, z);
     const river = smooth(30, 70, riverDistanceAt(x, z));
-    if (biome === 'pinewood') out.conifer = smooth(0.49, 0.59, n);
+    if (biome === 'pinewood') out.conifer = smooth(0.45, 0.55, n);
     else if (biome === 'alpine') out.conifer = smooth(0.58, 0.67, n) * 0.8;
     else if (biome === 'highlands') out.conifer = smooth(0.62, 0.7, n) * 0.8;
-    else if (biome === 'temperate') out.broadleaf = smooth(0.6, 0.69, n);
+    else if (biome === 'temperate') out.broadleaf = smooth(0.58, 0.67, n);
     out.conifer *= river;
     out.broadleaf *= river;
     return out;
@@ -223,6 +223,8 @@ export function plantForests(THREE, { standsAt, heightAt, slopeAt, nearObstacle,
             const keep = random(), p = standsAt(x, z)[kind];
             if (keep > p * 0.92) continue;
             const y = heightAt(x, z);
+            // Treeline: thinning from ~160 m, none above ~200 m.
+            if (y > 160 + random() * 40) continue;
             if (slopeAt(x, z) > 0.55 || nearObstacle(x, z, 3.5)) continue;
             if (kind === 'conifer') {
               const h = 13 + random() * 13 + p * 4;

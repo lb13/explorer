@@ -142,7 +142,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
     const x = (rand() - 0.5) * 2800, z = (rand() - 0.5) * 2800;
     if (Math.abs(x - riverX(z)) < 34) continue;
     const h = heightAt(x, z);
-    if (h > 34 || h < -1) continue;
+    if (h > 140 || h < -1) continue;
     const woodland = 0.25 + Math.max(0, Math.sin(x * 0.0017) * Math.cos(z * 0.0014)) * 0.55;
     if (rand() > woodland) continue;
     if (i < logCount) {
@@ -176,7 +176,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
     const x = (rand() - 0.5) * 3000, z = (rand() - 0.5) * 3000;
     if (Math.abs(x - riverX(z)) < 20) continue;
     const h = heightAt(x, z);
-    if (h > 30 || h < -1) continue;
+    if (h > 130 || h < -1) continue;
     const density = 0.45 + Math.max(0, Math.sin(x * 0.002) * Math.cos(z * 0.0018)) * 0.5;
     if (rand() > density) continue;
     const s = 0.65 + rand() * 1.35;
@@ -204,7 +204,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
     const x = (rand() - 0.5) * 2600, z = (rand() - 0.5) * 2600;
     if (Math.abs(x - riverX(z)) < 24) continue;
     const h = heightAt(x, z);
-    if (h > 26) continue;
+    if (h > 110) continue;
     const s = 0.25 + rand() * 0.7;
     dummy.position.set(x, h + 0.025, z);
     dummy.scale.set(s * 1.8, 0.035, s);
