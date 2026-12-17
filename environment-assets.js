@@ -117,10 +117,11 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
   const fernMat = new THREE.MeshStandardMaterial({ color: 0x567347, roughness: 0.9, side: THREE.DoubleSide });
   const darkFernMat = new THREE.MeshStandardMaterial({ color: 0x3e5a3a, roughness: 0.94, side: THREE.DoubleSide });
 
-  const logCount = isMobile ? 46 : 88;
-  const stumpCount = isMobile ? 42 : 78;
-  const fernCount = isMobile ? 260 : 520;
-  const pebbleCount = isMobile ? 300 : 620;
+  // Same props on every device; phones only draw them less far.
+  const logCount = 88;
+  const stumpCount = 78;
+  const fernCount = 520;
+  const pebbleCount = 620;
   const logGeo = new THREE.CylinderGeometry(0.24, 0.31, 1, 9, 1);
   const endGeo = new THREE.CircleGeometry(0.245, 12);
   const stumpGeo = new THREE.CylinderGeometry(0.38, 0.52, 0.85, 9, 1);
@@ -132,7 +133,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
   const fernA = new THREE.InstancedMesh(fernGeo, fernMat, fernCount);
   const fernB = new THREE.InstancedMesh(fernGeo, darkFernMat, fernCount);
   const pebbles = new THREE.InstancedMesh(pebbleGeo, rockMat, pebbleCount);
-  const mossPatches = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), mossMat, isMobile ? 180 : 360);
+  const mossPatches = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), mossMat, 360);
   const dummy = new THREE.Object3D();
   let lc = 0, ec = 0, sc = 0, fa = 0, fb = 0, pc = 0, mc = 0;
 
@@ -167,7 +168,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
       dummy.scale.set(s, s, s);
       dummy.rotation.set((rand() - 0.5) * 0.08, rand() * 6.28, (rand() - 0.5) * 0.08);
       dummy.updateMatrix(); stumps.setMatrixAt(sc++, dummy.matrix);
-      addCollider(x, z, 0.5 * s);
+      addCollider(x, z, 0.5 * s, 'tree');
     }
   }
 
@@ -198,7 +199,7 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
     dummy.updateMatrix(); pebbles.setMatrixAt(pc++, dummy.matrix);
   }
 
-  const mossCount = isMobile ? 180 : 360;
+  const mossCount = 360;
   for (let i = 0; i < mossCount; i++) {
     const x = (rand() - 0.5) * 2600, z = (rand() - 0.5) * 2600;
     if (Math.abs(x - riverX(z)) < 24) continue;

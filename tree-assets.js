@@ -66,10 +66,11 @@ transformed.z += cos(treeWorld.z * 0.026 + uTreeWind * 0.83) * 0.10 * treeFlex;
 export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity, biomeAt, addCollider, isMobile }) {
   const random = rng(481516);
   // Cover a much larger portion of the 12 km world while staying performant
-  const total = isMobile ? 380 : 900;
+  // Same trees on every device (the layout must not depend on it).
+  const total = 900;
   const oakTarget = Math.floor(total * 0.56);
   const birchTarget = total - oakTarget;
-  const spread = isMobile ? 5200 : 7200;
+  const spread = 7200;
 
   const oakBark = new THREE.MeshStandardMaterial({ map: makeBarkTexture(THREE), color: 0xc3a987, roughness: 0.98 });
   const birchBark = new THREE.MeshStandardMaterial({ map: makeBarkTexture(THREE, true), color: 0xf0eee0, roughness: 0.94 });
@@ -158,7 +159,7 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
         }
       }
       oakPlaced++;
-      addCollider(x, z, 1.0 + width * 0.3);
+      addCollider(x, z, 1.0 + width * 0.3, 'tree');
     } else {
       birchTrunks.setMatrixAt(bt++, dummy.matrix);
       for (let j = 0; j < 3; j++) {
@@ -183,7 +184,7 @@ export function buildTreeSpecies(THREE, { scene, heightAt, riverX, forestDensity
         dummy.updateMatrix(); birchCrowns.setMatrixAt(bc++, dummy.matrix);
       }
       birchPlaced++;
-      addCollider(x, z, 0.82);
+      addCollider(x, z, 0.82, 'tree');
     }
   }
 

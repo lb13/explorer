@@ -19,9 +19,13 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 - Wildlife that lives around you: deer herds, foxes, hares and birds graze, look up as you approach and bolt if you get close (sooner if you run)
 - Smoothed walking with momentum, slope and wading resistance, stride-matched head-bob and landing dip
 - Procedural soundscape: rain and dripping leaves, gusting wind, leaves, river and surf, birdsong with a dawn chorus, crickets and owls at night
+- A satchel (I / BAG): gather firewood beneath trees and stumps and stones from rocks, scree, riverbanks and the beach (E, or the GATHER button on touch). Each spot gives a few handfuls, then needs time to recover
+- Campfires (C, or from the satchel; 4 firewood and 3 stones): a stone ring with flames, embers, smoke, flickering firelight and a soft roar. They burn on the real clock (40 minutes, plus 12 per extra piece of firewood, up to 3 hours), can be fed or relit with E, and are still there after a refresh
+- Warmth: cooled by night, rain, wind, high ground and wading, restored by daylight or a fire. When cold, frost creeps into the edges of the view, stamina recovers more slowly and you start to shiver (it never kills you)
+- A full-screen field map (M / MAP) drawn from the real terrain, with hill shading, contours, rivers, forests and a 1 km grid. Drag to pan, scroll or pinch to zoom, long-press to drop a labelled pin, tap a pin to rename or delete it. Pins are saved and also show on the compass
 - Stamina-based sprinting, compass, time-of-day HUD, torch
 - The pause screen shows the build (deploy) time, read from the page's `Last-Modified` header
-- Desktop (WASD + mouse) and touch controls; device-aware rendering for mobile
+- Desktop (WASD + mouse) and touch controls. Phones get lower rendering quality and draw distance, but the same world: every tree, rock and plant is in the same place on every device
 
 ## Code layout
 
@@ -37,10 +41,14 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 | `tree-assets.js`, `biome-assets.js`, `environment-assets.js` | Instanced vegetation and props |
 | `wildlife.js` | Animal herds placed around the player, behaviour and merged low-poly models |
 | `audio.js` | Procedural Web Audio soundscape (no sound files) |
+| `map.js` | Full-screen map, pins and compass pin markers |
+| `survival.js` | Satchel, gathering, campfires and warmth |
 
-The world is seeded: generation uses a fixed random sequence and the original analytic terrain height, so every tree and rock stays in the same place between visits. After generation, objects are settled onto the rendered ground.
+The world is seeded: generation uses a fixed random sequence and the original analytic terrain height, so every tree and rock stays in the same place between visits and on every device (counts never depend on the device; only draw distance and detail do). After generation, objects are settled onto the rendered ground.
 
 Add `?debug` to the URL to expose `window.__explorer` (scene, camera, renderer and height functions) in the browser console; set `window.__explorer.flyHeight = 100` to hover above the ground, or call `window.__explorer.teleport(x, z, yaw, pitch)`. Add `&weather=rain` (or `clear`, `fair`, `cloudy`, `overcast`, `drizzle`, `mist`) to pin the weather.
+
+Saved in `localStorage`: `explorer.player.v1` (position), `explorer.pins.v1` (map pins), `explorer.inventory.v1` (satchel and warmth) and `explorer.fires.v1` (campfires).
 
 ## Run locally
 
@@ -58,8 +66,8 @@ Open `index.html` through a local static web server. The page imports Three.js a
 
 ## Controls
 
-- **Desktop:** WASD / arrow keys to move, mouse to look, Shift to run (uses stamina), Space to jump. Click the start button to capture the mouse; press Escape to release it.
-- **Touchscreen:** left joystick to move, drag on the right side to look, RUN and JUMP buttons.
+- **Desktop:** WASD / arrow keys to move, mouse to look, Shift to run (uses stamina), Space to jump, E to gather or tend a fire, C to build a campfire, I for the satchel, M for the map, F for the torch. Click the start button to capture the mouse; press Escape to release it.
+- **Touchscreen:** left joystick to move, drag on the right side to look, RUN and JUMP buttons, a GATHER / ADD WOOD button when there is something to do, and MAP and BAG buttons at the top right.
 
 ## Project direction
 

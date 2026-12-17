@@ -36,14 +36,15 @@ button{border:0;border-radius:28px;padding:13px 24px;background:#d4dcb8;color:#1
 #nub{position:absolute;width:44px;height:44px;left:36px;top:36px;border-radius:50%;background:#e0e8d090;border:1px solid #fff}
 #lookzone{position:absolute;right:0;top:0;width:62%;height:76%;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
 #touchbuttons{position:absolute;right:18px;bottom:32px;display:flex;gap:9px;pointer-events:auto}
-#touchbuttons button{padding:14px 13px;background:#122018c0;color:white;border:1px solid #ffffff55;font-size:10px;touch-action:none;user-select:none;-webkit-user-select:none}#torchToggle{position:absolute;right:18px;top:76px;z-index:4;pointer-events:auto;background:#101b16b8;color:#f3edda;border:1px solid #ffffff55;border-radius:22px;padding:9px 13px;font-size:10px;letter-spacing:.1em;backdrop-filter:blur(8px)}#torchToggle[aria-pressed="true"],#torchTouch[aria-pressed="true"],#audioToggle[aria-pressed="true"]{background:#d8c58b;color:#1c2119;border-color:#f6e8bd}#audioToggle{position:absolute;right:18px;top:116px;z-index:4;pointer-events:auto;background:#101b16b8;color:#f3edda;border:1px solid #ffffff55;border-radius:22px;padding:9px 13px;font-size:10px;letter-spacing:.1em;backdrop-filter:blur(8px)}
+#touchbuttons button{padding:14px 13px;background:#122018c0;color:white;border:1px solid #ffffff55;font-size:10px;touch-action:none;user-select:none;-webkit-user-select:none}#torchToggle{position:absolute;right:18px;top:76px;z-index:4;pointer-events:auto;background:#101b16b8;color:#f3edda;border:1px solid #ffffff55;border-radius:22px;padding:9px 13px;font-size:10px;letter-spacing:.1em;backdrop-filter:blur(8px)}#torchToggle[aria-pressed="true"],#torchTouch[aria-pressed="true"],#audioToggle[aria-pressed="true"]{background:#d8c58b;color:#1c2119;border-color:#f6e8bd}#mapToggle,#bagToggle{position:absolute;right:18px;z-index:4;pointer-events:auto;background:#101b16b8;color:#f3edda;border:1px solid #ffffff55;border-radius:22px;padding:9px 13px;font-size:10px;letter-spacing:.1em;backdrop-filter:blur(8px)}#mapToggle{top:156px}#bagToggle{top:196px}#actTouch{display:none;background:#d8c58bd8!important;color:#1c2119!important;border-color:#f6e8bd!important}#actTouch.show{display:block}
+#audioToggle{position:absolute;right:18px;top:116px;z-index:4;pointer-events:auto;background:#101b16b8;color:#f3edda;border:1px solid #ffffff55;border-radius:22px;padding:9px 13px;font-size:10px;letter-spacing:.1em;backdrop-filter:blur(8px)}
 @media(pointer:coarse){#touchui{display:block}#hint{bottom:164px}#stamina{bottom:198px}}
 @media(max-width:600px){#panel{padding:28px 20px}h1{font-size:28px}#brand{left:13px;top:12px}#stats{right:12px;top:11px}}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
 <body>
-<div id="overlay"><div id="panel"><div id="eyebrow">PERSISTENT WORLD · 11.2 KM ACROSS</div><h1>WILDERNESS</h1><p>A vast, persistent land of mountain ranges, temperate forests, pinewoods, wetlands, heath and an eastern coast. Its geography stays fixed between visits. Move slowly. Notice the light. There is no objective — only the land.</p><button id="start">ENTER THE WORLD</button><div id="keys">W A S D · move &nbsp; SHIFT · run &nbsp; SPACE · jump<br>Mouse · look &nbsp; ESC · release mouse / pause</div><div id="loading">PREPARING THE LAND…</div><div id="build">BUILD · …</div></div></div>
+<div id="overlay"><div id="panel"><div id="eyebrow">PERSISTENT WORLD · 11.2 KM ACROSS</div><h1>WILDERNESS</h1><p>A vast, persistent land of mountain ranges, temperate forests, pinewoods, wetlands, heath and an eastern coast. Its geography stays fixed between visits. Move slowly. Notice the light. There is no objective — only the land.</p><button id="start">ENTER THE WORLD</button><div id="keys">W A S D · move &nbsp; SHIFT · run &nbsp; SPACE · jump &nbsp; Mouse · look<br>E · gather / tend fire &nbsp; C · campfire &nbsp; I · bag &nbsp; M · map &nbsp; F · torch &nbsp; ESC · pause</div><div id="loading">PREPARING THE LAND…</div><div id="build">BUILD · …</div></div></div>
 <script>
 // Deploy time: the server's Last-Modified for this page (GitHub Pages sets it at deploy).
 (function () {
@@ -60,13 +61,13 @@ button{border:0;border-radius:28px;padding:13px 24px;background:#d4dcb8;color:#1
     .catch(() => show(null));
 })();
 </script>
-<div id="touchui"><div id="lookzone"></div><div id="stick"><div id="nub"></div></div><div id="touchbuttons"><button id="run">RUN</button><button id="jump">JUMP</button><button id="torchTouch" aria-pressed="false">TORCH</button></div></div><button id="torchToggle" aria-pressed="false" title="Toggle torch (F)">TORCH · OFF</button><button id="audioToggle" aria-pressed="true" title="Toggle ambient sound">SOUND · ON</button>
+<div id="touchui"><div id="lookzone"></div><div id="stick"><div id="nub"></div></div><div id="touchbuttons"><button id="run">RUN</button><button id="jump">JUMP</button><button id="actTouch">GATHER</button><button id="torchTouch" aria-pressed="false">TORCH</button></div></div><button id="torchToggle" aria-pressed="false" title="Toggle torch (F)">TORCH · OFF</button><button id="audioToggle" aria-pressed="true" title="Toggle ambient sound">SOUND · ON</button><button id="mapToggle" title="Open the map (M)">MAP · M</button><button id="bagToggle" title="Open your satchel (I)">BAG · I</button>
 <div id="hud">
   <div id="brand">FIELD JOURNAL<b>EXPLORER</b></div>
   <div id="compass" aria-label="Heading compass"><div id="compass-track"></div><div id="compass-marker"></div></div>
   <div id="stats"><span id="weather">CLEAR</span><br><span id="clock">06:40</span><br><span id="coords">X 0000 · Y 000 · Z 0000</span></div>
   <div id="stamina"><div id="stamFill"></div></div>
-  <div id="hint">WASD to move · F to toggle torch · mouse to look · ESC to pause</div>
+  <div id="hint">WASD to move · E to gather · I bag · M map · F torch · ESC to pause</div>
 </div>
 <script>
 addEventListener('error',e=>{let l=document.getElementById('loading');if(l)l.textContent='Unable to start: '+e.message});
@@ -87,6 +88,8 @@ import { createDetailTerrain, DETAIL_HEIGHT_GLSL } from './terrain-detail.js';
 import { makeLeafTexture, makeLeafCardGeometry, makeLeafCardMaterial } from './leaf-cards.js';
 import { makeStandMap, makeNeedleTexture, makeConiferTierGeometry, addInstanceLod, plantForests, instancedFrom } from './forests.js';
 import { chunkInstancedMeshes, updateChunkVisibility, addFoliageShading } from './render-utils.js';
+import { createMap } from './map.js';
+import { createSurvival } from './survival.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const isMobile = matchMedia('(pointer: coarse)').matches || (hasTouch && !matchMedia('(pointer: fine)').matches);
@@ -162,7 +165,10 @@ const cloudTexture = new THREE.CanvasTexture(cloudCanvas);
 cloudTexture.colorSpace = THREE.SRGBColorSpace;
 const cloudMaterial = new THREE.SpriteMaterial({ map: cloudTexture, color: 0xffffff, transparent: true, opacity: 0.58, depthWrite: false, fog: true });
 const clouds = [];
-const cloudCount = isMobile ? 38 : 72;
+// World content never depends on the device: every count below feeds the
+// seeded random sequence, so a different count would move everything after it.
+// Phones save effort through draw distance, LOD and shadows instead.
+const cloudCount = 72;
 for (let i = 0; i < cloudCount; i++) {
   const cloud = new THREE.Sprite(cloudMaterial);
   const cx = (Math.random() - 0.5) * 10800;
@@ -818,18 +824,36 @@ for (const site of landmarkSites) {
 // ── Collision system ──────────────────────────────────────────────
 const collisionGrid = new Map();
 const CELL = 38;
-function addCollider(cx, cz, r) {
-  const item = { x: cx, z: cz, r };
+// kind ('tree' | 'rock' | undefined) lets the survival system find things to gather.
+function addCollider(cx, cz, r, kind) {
+  const item = kind ? { x: cx, z: cz, r, kind } : { x: cx, z: cz, r };
   const key = Math.floor(cx / CELL) + ',' + Math.floor(cz / CELL);
   if (!collisionGrid.has(key)) collisionGrid.set(key, []);
   collisionGrid.get(key).push(item);
+  return item;
+}
+function removeCollider(item) {
+  const list = collisionGrid.get(Math.floor(item.x / CELL) + ',' + Math.floor(item.z / CELL));
+  const i = list ? list.indexOf(item) : -1;
+  if (i >= 0) list.splice(i, 1);
+}
+// Colliders within about `radius` metres of a point (grid cells overlapping it).
+function findColliders(cx, cz, radius) {
+  const out = [];
+  const x0 = Math.floor((cx - radius) / CELL), x1 = Math.floor((cx + radius) / CELL);
+  const z0 = Math.floor((cz - radius) / CELL), z1 = Math.floor((cz + radius) / CELL);
+  for (let gx = x0; gx <= x1; gx++) for (let gz = z0; gz <= z1; gz++) {
+    const list = collisionGrid.get(gx + ',' + gz);
+    if (list) for (const c of list) if (Math.abs(c.x - cx) < radius + c.r && Math.abs(c.z - cz) < radius + c.r) out.push(c);
+  }
+  return out;
 }
 for (const obstacle of landmarkColliders) addCollider(obstacle.x, obstacle.z, obstacle.r);
 
 const dummy = new THREE.Object3D();
 
 // ── Trees (broadleaf) — density driven by forestDensity ───────────
-const treeCount = isMobile ? 10500 : 23000;
+const treeCount = 23000;
 const trunkGeo = new THREE.CylinderGeometry(0.15, 0.30, 1, 6);
 const crownGeo = new THREE.IcosahedronGeometry(1, 1);
 const trunkMeshes = barkMats.map(m => new THREE.InstancedMesh(trunkGeo, m, treeCount));
@@ -852,7 +876,7 @@ while (placed < treeCount && attempts < maxAttempts) {
   // Slightly taller in dense areas
   let th = 6 + Math.random() * 9 + dens * 2;
   let ti = Math.floor(Math.random() * barkMats.length);
-  addCollider(x, z, 0.75 + s * 0.3);
+  addCollider(x, z, 0.75 + s * 0.3, 'tree');
   // Keep the bare trunk below the crown's upper silhouette. The full tree
   // height still drives crown placement, but the visible trunk ends inside it.
   const trunkHeight = th * 0.78;
@@ -879,7 +903,7 @@ trunkMeshes.forEach((o, i) => { o.count = tc[i]; o.instanceMatrix.needsUpdate = 
 crownMeshes.forEach((o, i) => { o.count = cc[i]; o.instanceMatrix.needsUpdate = true; o.castShadow = !isMobile; });
 
 // ── Pines — prefer higher / cooler slopes ─────────────────────────
-const pineCount = isMobile ? 2200 : 4800;
+const pineCount = 4800;
 const pineGeo = new THREE.ConeGeometry(1, 1, 6);
 const pineMeshes = pineMats.map(m => new THREE.InstancedMesh(pineGeo, m, pineCount));
 let pc = 0, pa = 0;
@@ -896,7 +920,7 @@ while (pc < pineCount && pa < pineCount * 5) {
   if (Math.random() > dens * 0.85 + 0.15) continue;
   const h = 9 + Math.random() * 14;
   const r = 1.4 + Math.random() * 1.5;
-  addCollider(px, pz, 0.68);
+  addCollider(px, pz, 0.68, 'tree');
   for (let tier = 0; tier < 3; tier++) {
     dummy.position.set(px, base + h * (0.3 + tier * 0.24), pz);
     const rr = r * (1 - tier * 0.24);
@@ -910,7 +934,7 @@ while (pc < pineCount && pa < pineCount * 5) {
 pineMeshes.forEach(o => { o.count = pc; o.instanceMatrix.needsUpdate = true; scene.add(o); });
 
 // ── Shrubs ────────────────────────────────────────────────────────
-const shrubCount = isMobile ? 8500 : 18000;
+const shrubCount = 18000;
 const shrub = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), mat(0x45603c), shrubCount);
 let sc = 0;
 for (let i = 0; i < shrubCount; i++) {
@@ -957,7 +981,7 @@ function makeGrassTuftGeometry() {
 }
 // Meadow grass is placed in deterministic patches rather than uniformly across
 // the entire map. Each patch contains many small tufts with a soft density edge.
-const grassCapacity = isMobile ? 90000 : 200000;
+const grassCapacity = 200000;
 const grassGeo = makeGrassTuftGeometry();
 const grassMats = [0x6a7850, 0x7a8860, 0x5a7048].map(color => new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }));
 for (const m of grassMats) {
@@ -977,7 +1001,7 @@ transformed.z += cos(grassWorld.z * 0.031 + uGrassTime * 0.86) * 0.09 * grassFle
 }
 const grassMeshes = grassMats.map(m => new THREE.InstancedMesh(grassGeo, m, grassCapacity));
 const grassCounts = [0, 0, 0];
-const grassPatchCount = isMobile ? 5000 : 11000;
+const grassPatchCount = 11000;
 for (let patch = 0; patch < grassPatchCount; patch++) {
   const cx = (Math.random() - 0.5) * 11000;
   const cz = (Math.random() - 0.5) * 11000;
@@ -1019,7 +1043,7 @@ grassMeshes.forEach((mesh, i) => {
   mesh.receiveShadow = true;
   scene.add(mesh);
 });
-const flowerCount = isMobile ? 850 : 1800;
+const flowerCount = 1800;
 const flowerGeo = new THREE.SphereGeometry(0.085, 5, 4);
 const flowerMats = [mat(0xe0d498), mat(0xd4c4b0), mat(0xa8b898), mat(0xc8a0a8)];
 const flowerMeshes = flowerMats.map(m => new THREE.InstancedMesh(flowerGeo, m, flowerCount));
@@ -1042,7 +1066,7 @@ flowerMeshes.forEach((o, i) => { o.count = flowerCounts[i]; o.instanceMatrix.nee
 
 // ── Rocks — more on slopes and near river ─────────────────────────
 const rockGeo = new THREE.IcosahedronGeometry(1, 1);
-const rockCount = isMobile ? 1800 : 3600;
+const rockCount = 3600;
 const rock = new THREE.InstancedMesh(rockGeo, mat(0x6a6c60, 0.95), rockCount);
 for (let i = 0; i < rockCount; i++) {
   let x, z, s;
@@ -1057,7 +1081,7 @@ for (let i = 0; i < rockCount; i++) {
   // Prefer steeper / higher places for larger rocks
   const h = heightAt(x, z);
   if (h > 25) s *= 1.3;
-  addCollider(x, z, s * 1.1);
+  addCollider(x, z, s * 1.1, 'rock');
   dummy.position.set(x, h + s * 0.26, z);
   dummy.scale.set(s * 1.55, s * 0.6, s * 1.15);
   dummy.rotation.set(Math.random(), Math.random() * 6.28, Math.random());
@@ -1276,6 +1300,58 @@ function setTorch(on) {
 function toggleTorch() { setTorch(!torchOn); }
 torchButton.addEventListener('click', toggleTorch);
 torchTouchButton.addEventListener('click', e => { e.preventDefault(); toggleTorch(); });
+
+// ── Map, satchel and campfires ────────────────────────────────────
+// Opening either panel frees the mouse without showing the pause screen;
+// closing it with its key or button takes you straight back in.
+let resumeAfterUi = false;
+function uiOpen() { return fieldMap.isOpen || survival.bagOpen; }
+function onUiChange(open) {
+  for (const k in keys) keys[k] = false;
+  jx = jy = 0;
+  if (open) {
+    if (locked && !isMobile && document.pointerLockElement) { resumeAfterUi = true; document.exitPointerLock(); }
+    overlay.style.display = 'none';
+  } else if (!uiOpen()) {
+    if (resumeAfterUi || isMobile) requestLock();
+    resumeAfterUi = false;
+  }
+}
+const _mapColour = [0, 0, 0];
+const fieldMap = createMap({
+  isMobile, seaLevel: SEA_LEVEL,
+  // The smooth rendered height, not the triangulated mesh: hill shading of
+  // the mesh's flat triangles shows up as diagonal stripes.
+  height: renderedHeight, riverDistance: riverDistanceAt, stands: standsAt,
+  groundColour(mx, mz, out) {
+    // Bilinear sample of the terrain's vertex colours.
+    const fx = Math.max(0, Math.min(SEG - 0.001, (mx + SIZE / 2) / TERRAIN_STEP));
+    const fz = Math.max(0, Math.min(SEG - 0.001, (mz + SIZE / 2) / TERRAIN_STEP));
+    const ix = Math.floor(fx), iz = Math.floor(fz), u = fx - ix, v = fz - iz;
+    const a = (iz * (SEG + 1) + ix) * 3, b = a + 3, c = a + (SEG + 1) * 3, d = c + 3;
+    for (let k = 0; k < 3; k++) {
+      out[k] = (terrainColours[a + k] * (1 - u) + terrainColours[b + k] * u) * (1 - v) + (terrainColours[c + k] * (1 - u) + terrainColours[d + k] * u) * v;
+    }
+  },
+  getPlayer: () => ({ x, z, yaw }),
+  onOpenChange: onUiChange
+});
+const survival = createSurvival(THREE, {
+  scene, isMobile, heightAt, slopeAt, riverDistanceAt, seaLevel: SEA_LEVEL,
+  findColliders, addCollider, removeCollider,
+  getPlayer: () => ({ x, z, yaw }),
+  onOpenChange: onUiChange,
+  onAction(short) {
+    actTouch.textContent = short || '';
+    actTouch.classList.toggle('show', !!short);
+  }
+});
+const actTouch = document.getElementById('actTouch');
+if (hasTouch && isMobile) document.getElementById('hint').textContent = 'Left stick to move · drag to look · GATHER near trees and rocks · BAG and MAP at the top';
+actTouch.addEventListener('click', e => { e.preventDefault(); survival.interact(); });
+document.getElementById('mapToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (survival.bagOpen) survival.closeBag(); fieldMap.toggle(); });
+document.getElementById('bagToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (fieldMap.isOpen) fieldMap.close(); survival.toggleBag(); });
+if (window.__explorer) Object.assign(window.__explorer, { fieldMap, survival, findColliders });
 let lastPlayerSave = 0;
 function savePlayerPosition() {
   try {
@@ -1334,12 +1410,27 @@ renderer.domElement.addEventListener('click', () => {
 
 document.addEventListener('pointerlockchange', () => {
   locked = document.pointerLockElement === renderer.domElement;
-  overlay.style.display = locked ? 'none' : 'grid';
+  overlay.style.display = locked || uiOpen() ? 'none' : 'grid';
 });
 
 // Explicit Escape handling (some browsers need this for reliability)
 document.addEventListener('keydown', e => {
+  if (e.target && e.target.tagName === 'INPUT') return;
+  const started = locked || uiOpen();
+  if (e.code === 'KeyM' && !e.repeat && started) { e.preventDefault(); if (survival.bagOpen) survival.closeBag(); fieldMap.toggle(); return; }
+  if (e.code === 'KeyI' && !e.repeat && started) { e.preventDefault(); if (fieldMap.isOpen) fieldMap.close(); survival.toggleBag(); return; }
+  if (e.code === 'Escape' && uiOpen()) {
+    // Escape can't re-capture the mouse, so it closes the panel to the pause screen.
+    e.preventDefault();
+    resumeAfterUi = false;
+    fieldMap.close(); survival.closeBag();
+    releaseLock();
+    return;
+  }
+  if (uiOpen()) return;
   if (e.code === 'KeyF' && !e.repeat) { e.preventDefault(); toggleTorch(); }
+  if (e.code === 'KeyE' && !e.repeat && locked) { e.preventDefault(); survival.interact(); }
+  if (e.code === 'KeyC' && !e.repeat && locked) { e.preventDefault(); survival.buildCampfire(); }
   if (e.code === 'Escape') {
     if (locked) {
       e.preventDefault();
@@ -1472,6 +1563,8 @@ function setHudText(el, text) { if (el.textContent !== text) el.textContent = te
 const clock = new THREE.Clock();
 let elapsed = 0;
 let hintTimer = 14;
+let survivalState = { staminaRegen: 1, shiver: 0, fireSound: 0, cold: 0 };
+const compassBox = document.getElementById('compass');
 
 function animate() {
   requestAnimationFrame(animate);
@@ -1507,8 +1600,9 @@ function animate() {
   rain.update(elapsed, camera, wx.rain, wx.wind, _rainLight);
 
   // Movement
-  let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + jx;
-  let mz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - jy;
+  const panelOpen = uiOpen();
+  let mx = panelOpen ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + jx;
+  let mz = panelOpen ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - jy;
   let len = Math.hypot(mx, mz);
   if (len > 1) { mx /= len; mz /= len; }
 
@@ -1517,7 +1611,7 @@ function animate() {
     stamina = Math.max(0, stamina - dt * 0.18);
     sprinting = true;
   } else {
-    stamina = Math.min(1, stamina + dt * 0.12);
+    stamina = Math.min(1, stamina + dt * 0.12 * survivalState.staminaRegen);
     sprinting = false;
   }
 
@@ -1583,6 +1677,10 @@ function animate() {
   }
 
   const moving = groundSpeed > 0.4 && onGround;
+  survivalState = survival.update(dt, {
+    camera, elapsed, daylight, night: atmo.night, rain: wx.rain, wind: wx.wind, mist: wx.mist, wading,
+    altitude: THREE.MathUtils.clamp((heightAt(x, z) - 10) / 60, 0, 1), blocked: panelOpen || !locked
+  });
   const riverDistance = Math.abs(x - riverX(z));
   const riverProximity = 1 - THREE.MathUtils.smoothstep(riverDistance, 18, 190);
   const coastProximity = THREE.MathUtils.smoothstep(x, 4650, 5550);
@@ -1598,7 +1696,7 @@ function animate() {
       : atmo.phaseName === 'MORNING' ? THREE.MathUtils.clamp(1 - (atmo.sunElevation - 0.14) / 0.25, 0, 1) : 0,
     river: riverProximity, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 65, 0, 1),
-    rain: wx.rain, wind: wx.wind
+    rain: wx.rain, wind: wx.wind, fire: survivalState.fireSound
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
   // sway, a dip on landing, and a slightly wider view while running.
@@ -1614,7 +1712,9 @@ function animate() {
   camera.position.set(x + Math.cos(yaw) * sway, bodyY + bob - landingDip, z - Math.sin(yaw) * sway);
 
   camera.rotation.order = 'YXZ';
-  camera.rotation.set(pitch, yaw, Math.sin(stridePhase) * 0.004 * bobWeight);
+  // Shivering when very cold: a small, fast tremor.
+  const shiver = survivalState.shiver * 0.0035;
+  camera.rotation.set(pitch + Math.sin(elapsed * 31) * shiver, yaw + Math.sin(elapsed * 27 + 1) * shiver, Math.sin(stridePhase) * 0.004 * bobWeight);
   const targetFov = BASE_FOV + (sprinting && moving ? 5 : 0);
   if (Math.abs(camera.fov - targetFov) > 0.01) {
     camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 4);
@@ -1664,6 +1764,7 @@ function animate() {
   // yaw increases when turning left (anticlockwise from above), bearings increase clockwise.
   const heading = (((-yaw) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) * 180 / Math.PI;
   hud.compass.style.transform = 'translate3d(' + (-heading * 2.4).toFixed(1) + 'px,0,0)';
+  fieldMap.updateCompass(compassBox, x, z, heading, 2.4);
 
   if (sprinting || stamina < 0.98) {
     hud.stamina.style.opacity = '1';
@@ -1677,7 +1778,8 @@ function animate() {
     if (hintTimer <= 0) hud.hint.style.opacity = '0';
   }
 
-  renderer.render(scene, camera);
+  // The map covers the whole screen, so there is nothing to draw behind it.
+  if (!fieldMap.isOpen) renderer.render(scene, camera);
 }
 
 animate();

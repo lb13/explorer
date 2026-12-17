@@ -42,6 +42,31 @@ float atmoFogAmount(vec3 rayOffset) {
 }
 `;
 
+// Cloud-deck noise shared by the sky dome and the stars (so stars hide
+// behind the same clouds). Needs uCloudCover / uCloudOffset declared first.
+const CLOUD_GLSL = /* glsl */`
+float cHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float cNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), u.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float cFbmN(vec2 p, const int octaves) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 5; i++) { if (i >= octaves) break; s += a * cNoise(p); p = p * 2.07 + vec2(17.1, 9.3); a *= 0.5; }
+  return s;
+}
+float cFbm(vec2 p) { return cFbmN(p, CLOUD_OCTAVES); }
+// Coverage (0..1) of the cloud deck looking along dir (h = dir.y > 0).
+float cloudDensity(vec3 dir, float h, out vec2 cp, out float n, out float thr) {
+  cp = dir.xz / (h + 0.08) * 1.1 + uCloudOffset;
+  n = cFbm(cp);
+  thr = mix(0.74, 0.2, uCloudCover);
+  float dens = smoothstep(thr, thr + 0.16, n);
+  return max(dens, smoothstep(0.82, 1.0, uCloudCover) * 0.96);
+}
+`;
+
 function patchFogChunks(THREE) {
   const C = THREE.ShaderChunk;
   if (C.fog_fragment.includes('atmoScatter')) return;
@@ -170,28 +195,14 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
       uniform vec3 uCloudShade;
       uniform float uSkyHaze;
       varying vec3 vDir;
+      ${CLOUD_GLSL}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-      float cHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float cNoise(vec2 p) {
-        vec2 i = floor(p), f = fract(p);
-        vec2 u = f * f * (3.0 - 2.0 * f);
-        return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), u.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), u.x), u.y);
-      }
-      float cFbmN(vec2 p, const int octaves) {
-        float a = 0.5, s = 0.0;
-        for (int i = 0; i < 5; i++) { if (i >= octaves) break; s += a * cNoise(p); p = p * 2.07 + vec2(17.1, 9.3); a *= 0.5; }
-        return s;
-      }
-      float cFbm(vec2 p) { return cFbmN(p, CLOUD_OCTAVES); }
       // A cloud deck projected onto a plane overhead. Returns colour in rgb and
       // coverage in a. Cover 0 is a clear sky, 1 a closed grey deck.
       vec4 cloudLayer(vec3 dir, float h) {
         if (h <= 0.0 || uCloudCover < 0.01) return vec4(0.0);
-        vec2 cp = dir.xz / (h + 0.08) * 1.1 + uCloudOffset;
-        float n = cFbm(cp);
-        float thr = mix(0.74, 0.2, uCloudCover);
-        float dens = smoothstep(thr, thr + 0.16, n);
-        dens = max(dens, smoothstep(0.82, 1.0, uCloudCover) * 0.96);
+        vec2 cp; float n, thr;
+        float dens = cloudDensity(dir, h, cp, n, thr);
         // Light from the sun side: sample toward the sun and compare thickness.
         float n2 = cFbmN(cp + normalize(uSunDir.xz + 1e-4) * 0.09, 3);
         float lit = clamp(0.55 + (n - n2) * 5.0, 0.0, 1.0) * (1.0 - uCloudCover * 0.55);
@@ -267,9 +278,54 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
   starGeo.setAttribute('color', new THREE.BufferAttribute(starCol, 3));
-  const starMat = new THREE.PointsMaterial({
-    size: isMobile ? 2.2 : 1.8, sizeAttenuation: false, vertexColors: true,
-    transparent: true, opacity: 0, depthWrite: false, fog: false, blending: THREE.AdditiveBlending
+  // Per-star size from brightness, so the bright stars stand out on any screen.
+  const starSize = new Float32Array(starCount);
+  for (let i = 0; i < starCount; i++) {
+    const b = starCol[i * 3 + 1] / 0.95;
+    starSize[i] = 1.4 + Math.min(1, b / 1.2) * 2.2;
+  }
+  starGeo.setAttribute('aSize', new THREE.BufferAttribute(starSize, 1));
+  const starMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+    defines: { CLOUD_OCTAVES: isMobile ? 4 : 5 },
+    uniforms: { ...uniforms, uStarOpacity: { value: 0 }, uPixelRatio: { value: 1 }, uTime: { value: 0 } },
+    vertexShader: /* glsl */`
+      uniform float uCloudCover;
+      uniform vec2 uCloudOffset;
+      uniform float uSkyHaze;
+      uniform float uStarOpacity;
+      uniform float uPixelRatio;
+      uniform float uTime;
+      attribute float aSize;
+      varying vec3 vStarCol;
+      ${CLOUD_GLSL}
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vec3 dir = normalize(world.xyz - cameraPosition);
+        float h = dir.y;
+        float vis = uStarOpacity * smoothstep(-0.01, 0.08, h);
+        // Hidden behind the same cloud deck the sky draws.
+        if (uCloudCover > 0.01 && h > 0.0) { vec2 cp; float n, thr; vis *= 1.0 - cloudDensity(dir, h, cp, n, thr); }
+        vis *= 1.0 - uSkyHaze * exp(-max(h, 0.0) * 2.5);
+        // Twinkle: stronger near the horizon, where the air is thicker.
+        float tw = 1.0 + (0.25 + 0.35 * (1.0 - h)) * sin(uTime * (2.0 + fract(aSize * 37.1) * 5.0) + position.x * 0.13);
+        // Extinction low in the sky.
+        vis *= mix(0.35, 1.0, smoothstep(0.0, 0.35, h));
+        vStarCol = color * vis * tw;
+        gl_PointSize = aSize * uPixelRatio;
+        gl_Position = projectionMatrix * viewMatrix * world;
+        if (vis < 0.003) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      varying vec3 vStarCol;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        float a = smoothstep(0.5, 0.1, length(d));
+        gl_FragColor = vec4(vStarCol * a, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    vertexColors: true
   });
   const stars = new THREE.Points(starGeo, starMat);
   stars.frustumCulled = false;
@@ -410,8 +466,12 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     uniforms.uSkyHaze.value = Math.min(0.92, 0.85 * w.mist + 0.45 * w.rain);
     state.cloudCover = cover;
 
-    starMat.opacity = smooth(0.25, 0.9, state.night) * 0.95 * (1 - smooth(0.2, 0.75, cover));
-    stars.visible = starMat.opacity > 0.002;
+    // Clouds hide stars where they are (in the shader); only a closed deck
+    // hides them all.
+    starMat.uniforms.uStarOpacity.value = smooth(0.25, 0.9, state.night) * 1.15 * (1 - smooth(0.85, 1.0, cover));
+    starMat.uniforms.uTime.value = (tSec % 3600);
+    starMat.uniforms.uPixelRatio.value = Math.min(isMobile ? 1.5 : 2, window.devicePixelRatio || 1);
+    stars.visible = starMat.uniforms.uStarOpacity.value > 0.002;
     // Local sidereal time: sun hour angle plus the sun's right ascension.
     const lst = H + (dayOfYear - 80) / 365.25 * Math.PI * 2;
     _rot.makeRotationZ(-lst);
