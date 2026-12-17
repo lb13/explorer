@@ -298,8 +298,18 @@ export function createJournal(THREE, o) {
     }
   }
 
+  // Write something once (by key), optionally with a banner.
+  function record(key, kind, title, note, x, z, banner) {
+    if (state.seen[key]) return false;
+    mark(key);
+    add(kind, title, note, x, z);
+    if (banner) showBanner(...banner);
+    return true;
+  }
+
   return {
-    update, open, close, toggle,
+    update, open, close, toggle, record,
+    placeName: id => (places.find(p => p.id === id) || {}).name,
     get isOpen() { return isOpen; },
     places,
     // Places you have found, for the map.

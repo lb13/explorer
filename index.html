@@ -82,6 +82,7 @@ import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
 import { createNightlife } from './nightlife.js';
 import { createJournal } from './journal.js';
+import { createCaves, TERRAIN_GLSL as CAVE_TERRAIN_GLSL } from './caves.js';
 import { createWeather } from './weather.js';
 import { createRain } from './rain.js';
 import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
@@ -264,18 +265,22 @@ groundMat.color.set(0xffffff);
 // World-space terrain shading: two detail scales (to hide tiling), macro
 // lush/dry/soil variation from value noise, and a darker grain in hollows.
 groundMat.onBeforeCompile = shader => {
+  // Cave mouths cut through the hillside (caves.js).
+  Object.assign(shader.uniforms, caves.terrainUniforms);
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
 varying vec3 vGroundWorld;
+${CAVE_TERRAIN_GLSL}
 float gHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float gNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(gHash(i), gHash(i + vec2(1, 0)), u.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), u.x), u.y);
 }`)
+    .replace('void main() {', 'void main() {\n  if (caveMouthCut(vGroundWorld)) discard;')
     .replace('#include <map_fragment>', `
   vec2 gw = vGroundWorld.xz;
   float gDetailA = texture2D(map, gw / 8.5).r;
@@ -388,7 +393,13 @@ function riverCarve(x, z, h) {
 // real beach that runs down below sea level (it used to be a flat plane
 // floating ~1.5 m above the ground).
 const SEA_LEVEL = -5.34;
+// Cave mouths reshape the ground around them (caves.carve): see below.
+let caves = null;
 function renderedHeight(x, z) {
+  const h = baseRenderedHeight(x, z);
+  return caves ? caves.carve(x, z, h) : h;
+}
+function baseRenderedHeight(x, z) {
   const h = riverCarve(x, z, analyticHeight(x, z));
   if (x < 4450) return h;
   // Dry sand down to the waterline (~x 5395), then the seabed drops away quickly.
@@ -397,6 +408,14 @@ function renderedHeight(x, z) {
 }
 
 function biomeAt(x, z) { return landform.biomeAt(x, z); }
+
+// Caves: each mouth is sited on a steep slope near one of these places, and
+// its passage winds into the hill (caves.js).
+caves = createCaves({
+  height: baseRenderedHeight, isMobile, riverDistanceAt,
+  isWet: (cx, cz) => !!landform.nearLake(cx, cz, 1.15),
+  nominal: [{ x: -4020, z: -1850 }, { x: -1850, z: -4320 }, { x: 2750, z: -2860 }, { x: 3380, z: 2380 }, { x: -2850, z: 3850 }]
+});
 
 // Forest density field: high in mid-elevations, lower on peaks and open meadows
 function forestDensity(x, z) {
@@ -496,6 +515,8 @@ for (let i = 0; i < pos.count; i++) {
     if (h < lake.level) c.lerp(lakeBedColour, 0.45 + 0.4 * THREE.MathUtils.smoothstep(h, lake.level - 0.5, lake.level - 4));
     else c.lerp(lakeShoreColour, 0.5 * (1 - THREE.MathUtils.smoothstep(h, lake.level + 0.3, lake.level + 1.6)));
   }
+  const caveRock = caves.rockiness(gx, gz);
+  if (caveRock > 0) c.lerp(rockLand, caveRock * 0.7);
   const riverD = riverDistanceAt(gx, gz);
   if (riverD < 26) c.lerp(riverBankColour, (1 - THREE.MathUtils.smoothstep(riverD, 12, 26)) * 0.75);
   if (biome === "coast") c.multiplyScalar(1 - 0.32 * (1 - THREE.MathUtils.smoothstep(h, SEA_LEVEL - 0.2, SEA_LEVEL + 0.9)));
@@ -528,6 +549,7 @@ for (let i = 0; i < pos.count; i++) {
   d *= 1 - 0.55 * THREE.MathUtils.smoothstep(forestDensity(gx, gz), 0.55, 0.9);
   const gStand = standsAt(gx, gz);
   d *= 1 - 0.8 * Math.max(gStand.conifer, gStand.broadleaf);
+  d *= 1 - caves.rockiness(gx, gz);
   for (let k = 0; k < 3; k++) groundData[i * 4 + k] = Math.round(Math.sqrt(Math.min(1, terrainColours[i * 3 + k])) * 255);
   groundData[i * 4 + 3] = Math.round(THREE.MathUtils.clamp(d, 0, 1) * 255);
 }
@@ -792,17 +814,27 @@ shoreFoam.position.set(5423, SEA_LEVEL + 0.08, 0);
 scene.add(shoreFoam);
 
 
-// Fixed cave-mouth landmarks. Their interiors are visual placeholders for later traversal.
-const caveSites = [{x:-4020,z:-1850,a:0.2},{x:-1850,z:-4320,a:1.1},{x:2750,z:-2860,a:-0.8},{x:3380,z:2380,a:2.4},{x:-2850,z:3850,a:-1.5}];
-for (const site of caveSites) {
-  const cave = new THREE.Group();
-  const opening = new THREE.Mesh(new THREE.CircleGeometry(3.2, 20), new THREE.MeshBasicMaterial({color:0x080b0a})); opening.position.z = -0.12; cave.add(opening);
-  cave.add(new THREE.Mesh(new THREE.TorusGeometry(3.25, 0.72, 7, 20), mat(0x55564d, 1)));
-  // Face the mouth downhill, so it opens out of the slope.
-  const gxs = heightAt(site.x + 6, site.z) - heightAt(site.x - 6, site.z), gzs = heightAt(site.x, site.z + 6) - heightAt(site.x, site.z - 6);
-  if (Math.hypot(gxs, gzs) > 0.5) site.a = Math.atan2(-gxs, -gzs);
-  cave.position.set(site.x, heightAt(site.x,site.z)+2.2, site.z); cave.rotation.set(0.08,site.a,0); scene.add(cave);
-  site.group = cave;
+// Cave mouths and their passages (caves.js). Boulders frame each mouth.
+const caveSites = caves.list.map(c => ({ x: c.x, z: c.z, a: c.heading }));
+caves.build(scene);
+const caveBoulders = [];
+{
+  const boulderMat = mat(0x5b5a50, 0.97);
+  for (const c of caves.list) {
+    const r = (k => () => { k = (k * 1664525 + 1013904223) >>> 0; return k / 4294967296; })(0xB0 + c.id * 31);
+    for (let k = 0; k < 7; k++) {
+      const side = k % 2 ? 1 : -1, size = 1.1 + r() * 1.5;
+      const sAlong = -3 + r() * 9, lat = side * (c.S.w[0] + 1.2 + size * 0.6 + r() * 2.5);
+      const bx = c.x + c.ux * sAlong - c.uz * lat, bz = c.z + c.uz * sAlong + c.ux * lat;
+      const b = new THREE.Mesh(new THREE.DodecahedronGeometry(size, 0), boulderMat);
+      b.scale.set(1, 0.65 + r() * 0.4, 0.8 + r() * 0.4);
+      b.rotation.set(r() * 3, r() * 3, r() * 3);
+      b.position.set(bx, renderedHeight(bx, bz) + size * 0.15, bz);
+      b.castShadow = b.receiveShadow = true;
+      scene.add(b);
+      caveBoulders.push({ x: bx, z: bz, r: size * 0.85 });
+    }
+  }
 }
 // ── Distinctive geological landmarks ──────────────────────────────
 // Fixed stone formations create recognisable destinations across the wilderness.
@@ -1160,12 +1192,12 @@ scene.traverse(o => {
     a[i * 16 + 13] += groundOffset(gx, gz);
     // Anything left standing in the sea off the new beach is removed.
     if (gx > 5200 && renderedHeight(gx, gz) < SEA_LEVEL + 0.1) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
-    // ...and anything that ended up under a lake.
-    else if (landform.lakeAt(gx, gz) && lakeWaterAt(gx, gz)) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
+    // ...and anything that ended up under a lake, or in a cave mouth.
+    else if ((landform.lakeAt(gx, gz) && lakeWaterAt(gx, gz)) || caves.clearZone(gx, gz)) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
   }
   o.instanceMatrix.needsUpdate = true;
 });
-for (const site of [...landmarkSites, ...caveSites]) site.group.position.y += groundOffset(site.x, site.z);
+for (const site of landmarkSites) site.group.position.y += groundOffset(site.x, site.z);
 // Gathering spots: every boulder, scree stone and pebble is a source of
 // stones, and every fallen log a source of firewood. Indexed by position
 // (with each object's footprint) so the satchel can find what is in reach.
@@ -1199,7 +1231,8 @@ function findGatherSpots(cx, cz, radius) {
   return out;
 }
 // Colliders of removed (drowned) objects go too.
-for (const list of collisionGrid.values()) for (let i = list.length - 1; i >= 0; i--) if (lakeWaterAt(list[i].x, list[i].z)) list.splice(i, 1);
+for (const list of collisionGrid.values()) for (let i = list.length - 1; i >= 0; i--) if (lakeWaterAt(list[i].x, list[i].z) || caves.clearZone(list[i].x, list[i].z)) list.splice(i, 1);
+for (const b of caveBoulders) addCollider(b.x, b.z, b.r, 'rock');
 
 // ── Forest stands ─────────────────────────────────────────────────
 // Planted after the seeded world (own random generator), so nothing above
@@ -1208,6 +1241,7 @@ for (const list of collisionGrid.values()) for (let i = list.length - 1; i >= 0;
 const TREE_LOD = isMobile ? 300 : 450;
 const slopeAt = (sx, sz) => Math.max(Math.abs(heightAt(sx + 3, sz) - heightAt(sx - 3, sz)), Math.abs(heightAt(sx, sz + 3) - heightAt(sx, sz - 3))) / 6;
 const nearObstacle = (ox, oz, r) => {
+  if (caves.clearZone(ox, oz)) return true;
   if (landform.nearLake(ox, oz, 1.35) && renderedHeight(ox, oz) < (landform.nearLake(ox, oz, 1.35).level + 0.6)) return true;
   const gx = Math.floor(ox / CELL), gz = Math.floor(oz / CELL);
   for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
@@ -1344,12 +1378,17 @@ let audioTreeTimer = 0, audioTrees = 0.3;
 const _rainLight = new THREE.Color(), _rainTmp = new THREE.Color();
 if (window.__explorer) Object.assign(window.__explorer, {
   wildlife, weather, audioSystem,
-  teleport(nx, nz, nyaw = yaw, npitch = pitch) { x = nx; z = nz; yaw = nyaw; pitch = npitch; bodyY = heightAt(x, z) + 1.72; vy = 0; }
+  teleport(nx, nz, nyaw = yaw, npitch = pitch) { caves.exit(); x = nx; z = nz; yaw = nyaw; pitch = npitch; bodyY = heightAt(x, z) + 1.72; vy = 0; },
+  // Put yourself s metres inside cave id (0–4), facing in.
+  enterCave(id, s = 20, look = null) { const [cx, cz, , h] = caves.pointAt(id, s); x = cx; z = cz; yaw = look ?? -h - Math.PI / 2; pitch = 0; bodyY = caves.enter(id, x, z) + 1.72; vy = 0; },
+  caves
 });
 let moveVX = 0, moveVZ = 0, stridePhase = 0, bobWeight = 0, landingDip = 0;
 const keys = {};
 let stamina = 1, sprinting = false;
 let bodyY = heightAt(x, z) + 1.72;
+// Saved inside a cave: stay inside it.
+if (savedPlayer && savedPlayer.cave >= 0) { const f = caves.enter(savedPlayer.cave, x, z); if (f !== null) bodyY = f + 1.72; }
 camera.position.set(x, bodyY, z);
 camera.rotation.order = 'YXZ';
 camera.rotation.set(pitch, yaw, 0);
@@ -1421,6 +1460,7 @@ const survival = createSurvival(THREE, {
   scene, isMobile, heightAt, slopeAt, riverDistanceAt, seaLevel: SEA_LEVEL,
   waterAt: waterSurfaceAt, isShore: (sx, sz) => !!landform.nearLake(sx, sz, 1.25),
   findColliders, addCollider, removeCollider, findGatherSpots,
+  inCave: () => caves.inCave, caveFloorAt: (fx, fz) => caves.floorAt(fx, fz),
   getPlayer: () => ({ x, z, yaw }),
   onOpenChange: onUiChange,
   onAction(short) {
@@ -1458,6 +1498,14 @@ function lakeShoreCloseness(px, pz) {
   return best;
 }
 let audioLake = 0, audioWetland = 0;
+let caveTorchHinted = false;
+const CAVE_PAINTING_NOTES = [
+  'Hands stencilled in red ochre on the wall, and deer. Someone came all this way into the dark to make them.',
+  'Three tall, thin figures in charcoal, arms hanging past their knees. Above them a long pale shape, with lines all round it.',
+  'Handprints, a deer, and two pale figures. Too tall. Too thin.',
+  'A herd of deer in ochre and charcoal, and rows of dots I cannot read.',
+  'One huge figure, thin as a reed, under a long pale shape. Handprints all around it, as if to hold it there.'
+];
 if (hasTouch && isMobile) document.getElementById('hint').textContent = 'Stick to move · drag to look · MAP, BAG and JOURNAL top right';
 actTouch.addEventListener('click', e => { e.preventDefault(); survival.interact(); });
 document.getElementById('mapToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (survival.bagOpen) survival.closeBag(); journal.close(); fieldMap.toggle(); });
@@ -1473,7 +1521,8 @@ let lastPlayerSave = 0;
 function savePlayerPosition() {
   try {
     localStorage.setItem(PLAYER_SAVE_KEY, JSON.stringify({
-      version: 1, x, z, yaw, pitch, savedAt: Date.now()
+      version: 1, x, z, yaw, pitch, savedAt: Date.now(),
+      cave: caves.state.cave ? caves.state.cave.id : -1
     }));
   } catch (error) {
     console.warn('Could not save player position', error);
@@ -1703,8 +1752,10 @@ function animate() {
   hemi.groundColor.copy(atmo.ambientGround);
   hemi.intensity = atmo.ambientIntensity;
   // Gentle eye adaptation: the eye opens up at night so moonlit land stays readable.
-  renderer.toneMappingExposure = elapsed < 0.5 ? atmo.exposure
-    : renderer.toneMappingExposure + (atmo.exposure - renderer.toneMappingExposure) * Math.min(1, dt * 0.8);
+  // In a cave the eye opens up a little (the mouth then glares by day).
+  const exposureTarget = atmo.exposure * (1 + 1.4 * caves.state.enclosure * daylight);
+  renderer.toneMappingExposure = elapsed < 0.5 ? exposureTarget
+    : renderer.toneMappingExposure + (exposureTarget - renderer.toneMappingExposure) * Math.min(1, dt * 0.8);
   scene.background.copy(atmosphere.uniforms.uHorizon.value);
   scene.fog.color.copy(atmosphere.uniforms.uHorizon.value);
 
@@ -1715,7 +1766,7 @@ function animate() {
   // that thickens into overcast, so the sprites fade out as it closes.
   cloudMaterial.opacity = (0.35 + daylight * 0.3) * THREE.MathUtils.smoothstep(wx.cover, 0.05, 0.25) * (1 - THREE.MathUtils.smoothstep(wx.cover, 0.6, 0.9)) * (1 - wx.mist);
   _rainLight.copy(hemi.color).multiplyScalar(0.35 * hemi.intensity * (0.12 + 0.88 * daylight)).add(_rainTmp.copy(sun.color).multiplyScalar(0.12 * sun.intensity));
-  rain.update(elapsed, camera, wx.rain, wx.wind, _rainLight);
+  rain.update(elapsed, camera, wx.rain * (caves.inCave ? 1 - THREE.MathUtils.smoothstep(caves.state.s, 0.5, 3) : 1), wx.wind, _rainLight);
 
   // Movement
   const panelOpen = uiOpen();
@@ -1747,7 +1798,9 @@ function animate() {
   }
   // Water: wade through the shallows; out of your depth you swim, slowly,
   // with your head above the surface.
-  const waterSurface = waterSurfaceAt(x, z);
+  const inCave = caves.inCave;
+  if (inCave) terrainFactor = 1;
+  const waterSurface = inCave ? -Infinity : waterSurfaceAt(x, z);
   const waterDepth = waterSurface - heightAt(x, z);
   const wading = waterDepth > 0.05;
   const swimming = waterDepth > 1.35;
@@ -1764,7 +1817,7 @@ function animate() {
   let nz = THREE.MathUtils.clamp(z + moveVZ * dt, -5800, 5800);
 
   let tx = nx, tz = nz;
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < (inCave ? 0 : 3); pass++) {
     const gx = Math.floor(tx / CELL), gz = Math.floor(tz / CELL);
     for (let ix = -1; ix <= 1; ix++) for (let iz = -1; iz <= 1; iz++) {
       const near = collisionGrid.get((gx + ix) + ',' + (gz + iz));
@@ -1784,8 +1837,13 @@ function animate() {
   }
   x = THREE.MathUtils.clamp(tx, -5800, 5800);
   z = THREE.MathUtils.clamp(tz, -5800, 5800);
+  // Caves: walk in through a mouth, stay between the walls (caves.js).
+  const terrainY = heightAt(x, z);
+  const caveStep = caves.step(x, z, bodyY - 1.72, terrainY);
+  x = caveStep.x; z = caveStep.z;
+  const groundY = caveStep.floor ?? terrainY;
 
-  const floor = swimming ? waterSurface + 0.38 + Math.sin(elapsed * 1.6) * 0.04 : heightAt(x, z) + 1.72;
+  const floor = swimming ? waterSurface + 0.38 + Math.sin(elapsed * 1.6) * 0.04 : groundY + 1.72;
   if (keys.Space && onGround && !wading) { vy = 6.8; onGround = false; }
   vy -= 18.5 * dt;
   bodyY += vy * dt;
@@ -1793,6 +1851,7 @@ function animate() {
   if (onGround && bodyY > floor && bodyY - floor < 0.35 && vy <= 0) bodyY = floor;
   // ?debug: window.__explorer.flyHeight = metres holds the camera above the ground.
   if (window.__explorer && window.__explorer.flyHeight) { bodyY = floor + window.__explorer.flyHeight; vy = 0; }
+  if (caveStep.ceiling !== undefined && bodyY > caveStep.ceiling) { bodyY = Math.max(floor, caveStep.ceiling); vy = Math.min(vy, 0); }
   if (bodyY < floor) {
     if (!onGround && vy < -4) landingDip = Math.min(0.22, -vy * 0.022);
     bodyY = floor; vy = 0; onGround = true;
@@ -1801,9 +1860,11 @@ function animate() {
   }
 
   const moving = groundSpeed > 0.4 && onGround;
+  // Inside a cave: out of the rain and wind; firelight carries as at night.
+  const caveEnclosure = caves.state.enclosure;
   survivalState = survival.update(dt, {
-    camera, elapsed, daylight, night: atmo.night, rain: wx.rain, wind: wx.wind, mist: wx.mist, wading,
-    altitude: THREE.MathUtils.clamp((heightAt(x, z) - 40) / 220, 0, 1), blocked: panelOpen || !locked
+    camera, elapsed, daylight, night: Math.max(atmo.night, caveEnclosure), rain: wx.rain * (1 - caveEnclosure), wind: wx.wind * (1 - caveEnclosure), mist: wx.mist, wading,
+    altitude: THREE.MathUtils.clamp((groundY - 40) / 220, 0, 1) * (1 - caveEnclosure), blocked: panelOpen || !locked
   });
   anomalies.update(dt, {
     camera, elapsed, daylight, night: atmo.night, cover: wx.cover, torchOn, torchAngle: torch.angle,
@@ -1812,7 +1873,7 @@ function animate() {
   const riverDistance = Math.abs(x - riverX(z));
   const riverProximity = 1 - THREE.MathUtils.smoothstep(riverDistance, 18, 190);
   const coastProximity = THREE.MathUtils.smoothstep(x, 4650, 5550);
-  const currentHeight = heightAt(x, z);
+  const currentHeight = groundY;
   audioTreeTimer -= dt;
   if (audioTreeTimer <= 0) {
     audioTreeTimer = 0.5;
@@ -1833,7 +1894,7 @@ function animate() {
     river: riverProximity, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 220, 0, 1),
     rain: wx.rain, wind: wx.wind, fire: survivalState.fireSound,
-    lake: audioLake, wetland: audioWetland,
+    lake: audioLake, wetland: audioWetland, cave: caveEnclosure,
     season: [0.05, 0.1, 0.35, 0.7, 1, 1, 1, 0.9, 0.6, 0.3, 0.1, 0.05][localNow.getMonth()]
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
@@ -1870,6 +1931,15 @@ function animate() {
   updateChunkVisibility(distanceChunks, camera.position);
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed });
   journal.update(dt, { camera, player: { x, z }, wildlife, anomalies, nightlife, torchOn });
+  // Caves: a word about the dark, and the deep chamber in the journal.
+  if (caves.inCave) {
+    const cave = caves.state.cave;
+    if (caves.state.s > 9 && !torchOn && !caveTorchHinted) { caveTorchHinted = true; survival.say('It is dark in here. F for your torch.', 3.5); }
+    if (caves.state.s > cave.length - 16) {
+      const name = journal.placeName('cave' + cave.id) || 'The cave';
+      journal.record('cave-end-' + cave.id, 'place', name + ' · the deep chamber', CAVE_PAINTING_NOTES[cave.id % CAVE_PAINTING_NOTES.length], x, z, ['THE DEEP CHAMBER', name, 'Paintings on the wall']);
+    }
+  } else caveTorchHinted = false;
 
   waterMat.uniforms.uTime.value = elapsed;
   waterMat.uniforms.uDaylight.value = daylight;
