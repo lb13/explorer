@@ -186,6 +186,7 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverX, biomeAt, isMo
     wetlands: { reeds:rc, cattails:cs },
     heath: { shrubs:ha, blooms:ba+bb },
     alpine: { cushions:ac, stones:sc },
+    screeMesh: scree,
     coast: { duneGrass:dc },
     windMaterials: [reedMat,heatherMat,alpineMat,duneMat]
   };

@@ -410,10 +410,16 @@ export function createSurvival(THREE, o) {
     }
     // Nearest tree, stump or rock within reach.
     let best = null, bd = Infinity;
-    for (const c of findColliders(p.x, p.z, 4)) {
+    const spots = o.findGatherSpots ? o.findGatherSpots(p.x, p.z, 5) : [];
+    for (const c of [...findColliders(p.x, p.z, 4), ...spots]) {
       if (c.kind !== 'tree' && c.kind !== 'rock') continue;
-      const d = Math.hypot(c.x - p.x, c.z - p.z) - c.r;
-      if (d < 2.1 && d < bd) { bd = d; best = c; }
+      const cd = Math.hypot(c.x - p.x, c.z - p.z);
+      const d = cd - c.r;
+      if (d >= 2.1) continue;
+      // Prefer what you are facing, so a boulder beside a tree can be chosen.
+      const facing = cd > 0.01 ? ((c.x - p.x) * -Math.sin(p.yaw) + (c.z - p.z) * -Math.cos(p.yaw)) / cd : 1;
+      const score = Math.max(0, d) + (1 - facing) * 1.2;
+      if (score < bd) { bd = score; best = c; }
     }
     if (best) {
       const item = best.kind === 'tree' ? 'firewood' : 'stones';

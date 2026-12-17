@@ -75,6 +75,10 @@ export function createAudioSystem() {
   let windLow, windLowFilter, windHigh, windHighFilter, rustle, rustleFilter;
   let river, riverFilter, babble, sea, seaFilter, surfHiss, crickets, rainHiss, rainBody;
   let fireRoar, fireRoarFilter, fireHiss, fireFlutter = 0.5;
+  // An optional recorded crackle for campfires (see sounds/README.md). If the
+  // file is not there, the fire keeps its synthesized roar only.
+  const FIRE_SAMPLE_URL = 'sounds/fire-crackle.mp3';
+  let fireSample = null;
   let dripTimer = 0;
 
   // Modulation state
@@ -133,6 +137,17 @@ export function createAudioSystem() {
       // purpose: sharp clicks read as clapping, as the footsteps did.
       ({ gain: fireRoar, filters: [fireRoarFilter] } = loop(brown, [{ type: 'lowpass', frequency: 380, Q: 0.5 }], ambience));
       ({ gain: fireHiss } = loop(pink, [{ type: 'bandpass', frequency: 1700, Q: 0.6 }, { type: 'lowpass', frequency: 3200, Q: 0.4 }], ambience));
+      fetch(FIRE_SAMPLE_URL).then(r => r.ok ? r.arrayBuffer() : Promise.reject(new Error('no fire sample')))
+        .then(data => new Promise((resolve, reject) => ctx.decodeAudioData(data, resolve, reject)))
+        .then(buffer => {
+          const src = ctx.createBufferSource();
+          src.buffer = buffer; src.loop = true;
+          const g = ctx.createGain(); g.gain.value = 0;
+          src.connect(g); g.connect(ambience);
+          src.start(0, rand() * buffer.duration);
+          fireSample = g;
+        })
+        .catch(() => { /* no recording: synthesized fire only */ });
       // Rain: a bright hiss of distant drops plus a softer, fuller body.
       ({ gain: rainHiss } = loop(white, [{ type: 'highpass', frequency: 1800, Q: 0.4 }, { type: 'lowpass', frequency: 9000, Q: 0.4 }], ambience));
       ({ gain: rainBody } = loop(pink, [{ type: 'bandpass', frequency: 800, Q: 0.5 }], ambience));
@@ -375,6 +390,12 @@ export function createAudioSystem() {
     fireRoar.gain.setTargetAtTime(0.32 * fireNear * (0.7 + 0.5 * fireFlutter), now, 0.15);
     fireRoarFilter.frequency.setTargetAtTime(260 + 220 * fireFlutter, now, 0.2);
     fireHiss.gain.setTargetAtTime(0.022 * fireNear * (0.5 + fireFlutter), now, 0.2);
+    if (fireSample) {
+      // With a real crackle, the synthesized roar steps back to a low bed.
+      fireSample.gain.setTargetAtTime(0.9 * fireNear, now, 0.2);
+      fireRoar.gain.setTargetAtTime(0.12 * fireNear, now, 0.15);
+      fireHiss.gain.setTargetAtTime(0, now, 0.2);
+    }
 
     river.gain.setTargetAtTime(0.42 * riverNear * riverNear, now, 0.5);
     riverFilter.frequency.setTargetAtTime(700 + riverNear * 1300, now, 0.5);
