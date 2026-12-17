@@ -225,5 +225,5 @@ export function buildEnvironmentAssets(THREE, { scene, heightAt, riverX, addColl
     mesh.receiveShadow = true;
     scene.add(mesh);
   }
-  return { barkMap, rockMap, mossMap, logCount: lc, stumpCount: sc, fernCount: fa + fb, pebbleCount: pc };
+  return { barkMap, rockMap, mossMap, logCount: lc, stumpCount: sc, fernCount: fa + fb, pebbleCount: pc, pebbles, logs };
 }
