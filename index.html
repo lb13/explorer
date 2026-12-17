@@ -30,6 +30,7 @@ h1{font-weight:400;letter-spacing:.06em;font-size:32px;margin:10px 0 6px}
 button{border:0;border-radius:28px;padding:13px 24px;background:#d4dcb8;color:#1e2a22;font:600 12px system-ui;letter-spacing:.08em;cursor:pointer;touch-action:manipulation}
 #keys{font-size:10px;color:#9aaa92;margin-top:18px;line-height:1.85}
 #loading{font-size:11px;color:#a8b8a4;margin-top:14px}
+#build{font-size:9px;letter-spacing:.08em;color:#7d8c78;margin-top:10px}
 #touchui{display:none;position:fixed;inset:0;z-index:3;pointer-events:none;color:white}
 #stick{position:absolute;left:22px;bottom:28px;width:118px;height:118px;border:1px solid #ffffff55;border-radius:50%;background:#12201850;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none}
 #nub{position:absolute;width:44px;height:44px;left:36px;top:36px;border-radius:50%;background:#e0e8d090;border:1px solid #fff}
@@ -42,7 +43,23 @@ button{border:0;border-radius:28px;padding:13px 24px;background:#d4dcb8;color:#1
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 </head>
 <body>
-<div id="overlay"><div id="panel"><div id="eyebrow">PERSISTENT WORLD · 11.2 KM ACROSS</div><h1>WILDERNESS</h1><p>A vast, persistent land of mountain ranges, temperate forests, pinewoods, wetlands, heath and an eastern coast. Its geography stays fixed between visits. Move slowly. Notice the light. There is no objective — only the land.</p><button id="start">ENTER THE WORLD</button><div id="keys">W A S D · move &nbsp; SHIFT · run &nbsp; SPACE · jump<br>Mouse · look &nbsp; ESC · release mouse / pause</div><div id="loading">PREPARING THE LAND…</div></div></div>
+<div id="overlay"><div id="panel"><div id="eyebrow">PERSISTENT WORLD · 11.2 KM ACROSS</div><h1>WILDERNESS</h1><p>A vast, persistent land of mountain ranges, temperate forests, pinewoods, wetlands, heath and an eastern coast. Its geography stays fixed between visits. Move slowly. Notice the light. There is no objective — only the land.</p><button id="start">ENTER THE WORLD</button><div id="keys">W A S D · move &nbsp; SHIFT · run &nbsp; SPACE · jump<br>Mouse · look &nbsp; ESC · release mouse / pause</div><div id="loading">PREPARING THE LAND…</div><div id="build">BUILD · …</div></div></div>
+<script>
+// Deploy time: the server's Last-Modified for this page (GitHub Pages sets it at deploy).
+(function () {
+  const el = document.getElementById('build');
+  const show = d => {
+    if (!d || isNaN(d)) { el.textContent = 'BUILD · UNKNOWN'; return; }
+    const two = n => String(n).padStart(2, '0');
+    el.textContent = `BUILD · ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+    el.title = d.toString();
+  };
+  fetch(location.pathname, { method: 'HEAD', cache: 'no-store' })
+    .then(r => r.headers.get('last-modified'))
+    .then(h => show(h ? new Date(h) : null))
+    .catch(() => show(null));
+})();
+</script>
 <div id="touchui"><div id="lookzone"></div><div id="stick"><div id="nub"></div></div><div id="touchbuttons"><button id="run">RUN</button><button id="jump">JUMP</button><button id="torchTouch" aria-pressed="false">TORCH</button></div></div><button id="torchToggle" aria-pressed="false" title="Toggle torch (F)">TORCH · OFF</button><button id="audioToggle" aria-pressed="true" title="Toggle ambient sound">SOUND · ON</button>
 <div id="hud">
   <div id="brand">FIELD JOURNAL<b>EXPLORER</b></div>
@@ -1110,6 +1127,11 @@ let z = savedPlayer ? THREE.MathUtils.clamp(savedPlayer.z, -5800, 5800) : 180;
 let yaw = savedPlayer && Number.isFinite(savedPlayer.yaw) ? savedPlayer.yaw : 0;
 let pitch = savedPlayer && Number.isFinite(savedPlayer.pitch) ? THREE.MathUtils.clamp(savedPlayer.pitch, -1.35, 1.35) : 0;
 let vy = 0, onGround = true, locked = false;
+let audioTreeTimer = 0, audioTrees = 0.3;
+if (window.__explorer) Object.assign(window.__explorer, {
+  wildlife,
+  teleport(nx, nz, nyaw = yaw, npitch = pitch) { x = nx; z = nz; yaw = nyaw; pitch = npitch; bodyY = heightAt(x, z) + 1.72; vy = 0; }
+});
 let moveVX = 0, moveVZ = 0, stridePhase = 0, bobWeight = 0, landingDip = 0;
 const keys = {};
 let stamina = 1, sprinting = false;
@@ -1186,6 +1208,9 @@ document.getElementById('start').onclick = () => {
   audioSystem.setMuted(!audioEnabled);
   requestLock();
 };
+for (const type of ['pointerdown', 'keydown', 'touchend']) {
+  addEventListener(type, () => { if (audioEnabled && audioSystem.state !== 'running') audioSystem.resume(); }, { passive: true });
+}
 audioToggle.addEventListener('click', e => {
   e.preventDefault();
   setAudioEnabled(!audioEnabled);
@@ -1434,8 +1459,9 @@ function animate() {
   if (onGround && bodyY > floor && bodyY - floor < 0.35 && vy <= 0) bodyY = floor;
   // ?debug: window.__explorer.flyHeight = metres holds the camera above the ground.
   if (window.__explorer && window.__explorer.flyHeight) { bodyY = floor + window.__explorer.flyHeight; vy = 0; }
+  let landedSpeed = 0;
   if (bodyY < floor) {
-    if (!onGround && vy < -4) landingDip = Math.min(0.22, -vy * 0.022);
+    if (!onGround && vy < -4) { landingDip = Math.min(0.22, -vy * 0.022); landedSpeed = -vy; }
     bodyY = floor; vy = 0; onGround = true;
   } else if (bodyY > floor + 0.35) {
     onGround = false;
@@ -1452,11 +1478,18 @@ function animate() {
   if (riverDistance < 17 || currentHeight < SEA_LEVEL + 0.15) footstepSurface = 'water';
   else if (x > 4650) footstepSurface = 'sand';
   else if (currentBiome === 'alpine' || currentBiome === 'highlands' || currentHeight > 28) footstepSurface = 'rock';
+  audioTreeTimer -= dt;
+  if (audioTreeTimer <= 0) {
+    audioTreeTimer = 0.5;
+    audioTrees = THREE.MathUtils.clamp(forestDensity(x, z) * 1.3, 0, 1);
+  }
   audioSystem.update({
-    dt, daylight, nearWater,
+    dt, daylight,
+    dawn: atmo.phaseName === 'DAWN' || atmo.phaseName === 'FIRST LIGHT' ? 1
+      : atmo.phaseName === 'MORNING' ? THREE.MathUtils.clamp(1 - (atmo.sunElevation - 0.14) / 0.25, 0, 1) : 0,
+    river: riverProximity, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 65, 0, 1),
-    moving, sprinting, surface: footstepSurface,
-    speed: moving ? (sprinting ? 1 : 0.55) : 0
+    moving, sprinting, surface: footstepSurface, groundSpeed, landed: landedSpeed
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
   // sway, a dip on landing, and a slightly wider view while running.
@@ -1485,11 +1518,7 @@ function animate() {
   updateKeyLight(atmo.keyDir);
 
   updateChunkVisibility(distanceChunks, camera.position);
-  for (const c of wildlife.creatures) {
-    const dx = c.mesh.position.x - x, dz = c.mesh.position.z - z;
-    c.mesh.visible = dx * dx + dz * dz < 650 * 650;
-  }
-  updateWildlife(wildlife, elapsed, dt, x, z, heightAt);
+  updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed });
 
   waterMat.uniforms.uTime.value = elapsed;
   waterMat.uniforms.uDaylight.value = daylight;
