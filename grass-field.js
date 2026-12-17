@@ -137,7 +137,7 @@ vec3 gfLocal = vec3(gfC * position.x - gfSn * position.z, position.y, gfSn * pos
 // Wind: a slow travelling gust front plus fast flutter, stronger toward the tip.
 float gfGust = 0.5 + 0.5 * sin(uGrassTime * 0.6 - dot(gfWorld, vec2(0.024, 0.014)));
 float gfFlutter = sin(uGrassTime * 2.3 + gfWorld.x * 0.11 + gfWorld.y * 0.08 + aTuft.w * 6.28);
-float gfBend = position.y * position.y * gfH * (0.12 + gfGust * 0.38 + gfFlutter * 0.08);
+float gfBend = position.y * position.y * gfH * (0.12 + gfGust * 0.38 + gfFlutter * 0.08) * (0.4 + 1.8 * uWind);
 gfLocal.xz += vec2(0.86, 0.5) * gfBend;
 gfLocal.y -= gfBend * gfBend * 0.35;
 vec3 transformed = vec3(gfWorld.x, gfTerrainHeight(gfWorld) - 0.02, gfWorld.y) + gfLocal;

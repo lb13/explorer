@@ -79,6 +79,8 @@ import { buildTreeSpecies, updateTreeWind } from './tree-assets.js';
 import { buildWildlife, updateWildlife } from './wildlife.js';
 import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
+import { createWeather } from './weather.js';
+import { createRain } from './rain.js';
 import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
 import { createGrassField } from './grass-field.js';
 import { createDetailTerrain, DETAIL_HEIGHT_GLSL } from './terrain-detail.js';
@@ -124,6 +126,8 @@ if (new URLSearchParams(location.search).has('debug')) window.__explorer = { THR
 // The sun and moon are placed from the device clock and date, so day length
 // and moon phase follow the real seasons.
 const atmosphere = createAtmosphere(THREE, { scene, isMobile, latitude: 47 });
+const weather = createWeather({ override: new URLSearchParams(location.search).get('weather') });
+const rain = createRain(THREE, { scene, isMobile });
 
 // ── Lighting ──────────────────────────────────────────────────────
 const hemi = new THREE.HemisphereLight(0xc8dce8, 0x3e4a30, 0.9);
@@ -199,7 +203,7 @@ for (const foliageMat of windMaterials) {
     shader.uniforms.uWindTime = { value: 0 };
     foliageMat.userData.windShader = shader;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWindTime;');
-    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec4 windWorldPos = instanceMatrix * vec4(transformed, 1.0);\nfloat windWeight = max(0.0, position.y + 0.25);\ntransformed.x += sin(windWorldPos.x * 0.035 + windWorldPos.z * 0.021 + uWindTime) * 0.12 * windWeight;\ntransformed.z += cos(windWorldPos.z * 0.028 + uWindTime * 0.72) * 0.07 * windWeight;\n#endif');
+    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\nvec4 windWorldPos = instanceMatrix * vec4(transformed, 1.0);\nfloat windWeight = max(0.0, position.y + 0.25) * (0.45 + 1.65 * uWind);\ntransformed.x += sin(windWorldPos.x * 0.035 + windWorldPos.z * 0.021 + uWindTime) * 0.12 * windWeight;\ntransformed.z += cos(windWorldPos.z * 0.028 + uWindTime * 0.72) * 0.07 * windWeight;\n#endif');
   };
 }
 function updateFoliageWind(t) { for (const m of windMaterials) if (m.userData.windShader) m.userData.windShader.uniforms.uWindTime.value = t; }
@@ -275,7 +279,14 @@ float gNoise(vec2 p) {
   diffuseColor.rgb = mix(gLush, gDry, smoothstep(0.32, 0.74, gMacro));
   // Occasional bare-earth patches.
   diffuseColor.rgb = mix(diffuseColor.rgb, gBase * vec3(1.05, 0.88, 0.72) * 0.85, smoothstep(0.72, 0.86, gPatch) * 0.55);
-  diffuseColor.rgb *= 0.2 + gDetail * 0.95;`);
+  diffuseColor.rgb *= 0.2 + gDetail * 0.95;`)
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+#ifdef USE_FOG
+  // After rain, hollows in the soil hold water: dark, glossy patches.
+  float gPuddle = smoothstep(0.64, 0.74, gNoise(gw * 0.13 + 4.1)) * smoothstep(0.45, 0.9, uWetness);
+  diffuseColor.rgb *= 1.0 - 0.35 * gPuddle;
+  roughnessFactor = mix(roughnessFactor, 0.12, gPuddle);
+#endif`);
 };
 // Kept so the near-player detail terrain can reuse exactly the same shading.
 groundMat.userData.terrainShader = groundMat.onBeforeCompile;
@@ -947,7 +958,7 @@ for (const m of grassMats) {
     shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
 #ifdef USE_INSTANCING
 vec4 grassWorld = instanceMatrix * vec4(transformed, 1.0);
-float grassFlex = max(0.0, position.y);
+float grassFlex = (max(0.0, position.y)) * (0.45 + 1.65 * uWind);
 float grassBreeze = sin(grassWorld.x * 0.035 + grassWorld.z * 0.027 + uGrassTime * 1.15);
 transformed.x += grassBreeze * 0.13 * grassFlex;
 transformed.z += cos(grassWorld.z * 0.031 + uGrassTime * 0.86) * 0.09 * grassFlex;
@@ -1128,8 +1139,9 @@ let yaw = savedPlayer && Number.isFinite(savedPlayer.yaw) ? savedPlayer.yaw : 0;
 let pitch = savedPlayer && Number.isFinite(savedPlayer.pitch) ? THREE.MathUtils.clamp(savedPlayer.pitch, -1.35, 1.35) : 0;
 let vy = 0, onGround = true, locked = false;
 let audioTreeTimer = 0, audioTrees = 0.3;
+const _rainLight = new THREE.Color(), _rainTmp = new THREE.Color();
 if (window.__explorer) Object.assign(window.__explorer, {
-  wildlife,
+  wildlife, weather,
   teleport(nx, nz, nyaw = yaw, npitch = pitch) { x = nx; z = nz; yaw = nyaw; pitch = npitch; bodyY = heightAt(x, z) + 1.72; vy = 0; }
 });
 let moveVX = 0, moveVZ = 0, stridePhase = 0, bobWeight = 0, landingDip = 0;
@@ -1371,7 +1383,8 @@ function animate() {
   // Reading Date each frame also handles background tabs, timezone changes and DST.
   const localNow = new Date();
   const mins = localNow.getHours() * 60 + localNow.getMinutes();
-  const atmo = atmosphere.update(localNow, camera.position);
+  const wx = weather.update(localNow, dt);
+  const atmo = atmosphere.update(localNow, camera.position, wx);
   const daylight = atmo.daylight;
 
   sun.color.copy(atmo.keyColour);
@@ -1388,7 +1401,11 @@ function animate() {
   // Clouds pick up the sun's colour at dawn and dusk and sink into blue-grey at night.
   cloudMaterial.color.copy(atmosphere.uniforms.uHorizon.value).lerp(atmo.sunColour, (0.35 + 0.25 * daylight) * (1 - atmo.night))
     .multiplyScalar(0.55 + 0.75 * daylight + 0.6 * atmo.night * atmo.moonIllumination);
-  cloudMaterial.opacity = 0.35 + daylight * 0.3;
+  // These sprite clouds are fair-weather cumulus; the sky dome draws the deck
+  // that thickens into overcast, so the sprites fade out as it closes.
+  cloudMaterial.opacity = (0.35 + daylight * 0.3) * THREE.MathUtils.smoothstep(wx.cover, 0.05, 0.25) * (1 - THREE.MathUtils.smoothstep(wx.cover, 0.6, 0.9)) * (1 - wx.mist);
+  _rainLight.copy(hemi.color).multiplyScalar(0.35 * hemi.intensity * (0.12 + 0.88 * daylight)).add(_rainTmp.copy(sun.color).multiplyScalar(0.12 * sun.intensity));
+  rain.update(elapsed, camera, wx.rain, wx.wind, _rainLight);
 
   // Movement
   let mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + jx;
@@ -1489,7 +1506,8 @@ function animate() {
       : atmo.phaseName === 'MORNING' ? THREE.MathUtils.clamp(1 - (atmo.sunElevation - 0.14) / 0.25, 0, 1) : 0,
     river: riverProximity, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 65, 0, 1),
-    moving, sprinting, surface: footstepSurface, groundSpeed, landed: landedSpeed
+    moving, sprinting, surface: footstepSurface, groundSpeed, landed: landedSpeed,
+    rain: wx.rain, wind: wx.wind
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
   // sway, a dip on landing, and a slightly wider view while running.
@@ -1547,7 +1565,7 @@ function animate() {
   // HUD text only touches the DOM when it actually changes.
   setHudText(hud.coords, 'X ' + Math.round(x) + ' · Y ' + Math.round(currentHeight) + ' · Z ' + Math.round(z));
   setHudText(hud.clock, String(localNow.getHours()).padStart(2, '0') + ':' + String(localNow.getMinutes()).padStart(2, '0'));
-  setHudText(hud.weather, atmo.phaseName);
+  setHudText(hud.weather, atmo.phaseName + ' · ' + wx.label);
 
   // yaw increases when turning left (anticlockwise from above), bearings increase clockwise.
   const heading = (((-yaw) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2) * 180 / Math.PI;

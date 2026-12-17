@@ -22,7 +22,7 @@ function makeWindy(material, strength = 0.12) {
       `#include <begin_vertex>
 #ifdef USE_INSTANCING
 vec4 biomeWorld = instanceMatrix * vec4(transformed, 1.0);
-float biomeFlex = max(0.0, position.y + 0.12);
+float biomeFlex = max(0.0, position.y + 0.12) * (0.45 + 1.65 * uWind);
 float biomeGust = sin(biomeWorld.x * 0.025 + biomeWorld.z * 0.019 + uBiomeWind);
 transformed.x += biomeGust * ${strength.toFixed(3)} * biomeFlex;
 transformed.z += cos(biomeWorld.z * 0.023 + uBiomeWind * 0.78) * ${(strength * 0.62).toFixed(3)} * biomeFlex;
