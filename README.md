@@ -40,7 +40,9 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 | `render-utils.js` | Spatial chunking and draw-distance culling for instanced meshes; foliage shading |
 | `tree-assets.js`, `biome-assets.js`, `environment-assets.js` | Instanced vegetation and props |
 | `wildlife.js` | Animal herds placed around the player, behaviour and merged low-poly models |
-| `audio.js` | Procedural Web Audio soundscape (no sound files) |
+| `audio.js` | Procedural Web Audio soundscape and audio playback system |
+| `assets/audio/manifest.json` | Approved runtime audio metadata and human-auditioned research candidates |
+| `docs/AUDIO_ASSET_WORKFLOW.md` | Audio sourcing, licensing, curation and Claude contribution workflow |
 | `map.js` | Full-screen map, pins and compass pin markers |
 | `survival.js` | Satchel, gathering, campfires and warmth |
 
