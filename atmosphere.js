@@ -17,6 +17,9 @@ uniform vec3 uMoonGlow;
 uniform float uFogDensity;
 uniform float uFogFalloff;
 uniform float uFogBase;
+uniform float uPoolDensity;
+uniform float uPoolBase;
+uniform float uPoolFalloff;
 uniform float uWetness;
 
 // Colour of the air looking along dir: horizon haze plus forward scattering
@@ -31,13 +34,20 @@ vec3 atmoScatter(vec3 dir) {
 
 // Exponential height fog integrated along the view ray (after Inigo Quilez):
 // valleys collect haze while ridgelines stay comparatively clear.
+// Mean density along the ray of a layer thinning by exp(-k·height) above base.
+float atmoLayer(float h0, float dy, float k) {
+  float camTerm = exp(clamp(-h0 * k, -60.0, 30.0));
+  float x = clamp(-dy * k, -60.0, 30.0);
+  float slope = abs(x) > 1e-4 ? (exp(x) - 1.0) / x : 1.0;
+  return camTerm * slope;
+}
 float atmoFogAmount(vec3 rayOffset) {
   float dist = length(rayOffset);
   float dy = rayOffset.y;
-  float k = uFogFalloff;
-  float camTerm = exp(-(cameraPosition.y - uFogBase) * k);
-  float slope = abs(dy * k) > 1e-4 ? (1.0 - exp(-dy * k)) / (dy * k) : 1.0;
-  float optical = uFogDensity * dist * (camTerm * slope * 0.75 + 0.25);
+  float optical = uFogDensity * dist * (atmoLayer(cameraPosition.y - uFogBase, dy, uFogFalloff) * 0.75 + 0.25);
+  // Mist pooled in the valleys (and cloud lying on the hills): a dense layer
+  // with a sharp top, so you can stand above it and look down on it.
+  if (uPoolDensity > 0.0) optical += uPoolDensity * dist * min(atmoLayer(cameraPosition.y - uPoolBase, dy, uPoolFalloff), 40.0);
   return 1.0 - exp(-optical);
 }
 `;
@@ -164,6 +174,9 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     uFogDensity: { value: 0.0004 },
     uFogFalloff: { value: 0.022 },
     uFogBase: { value: 0 },
+    uPoolDensity: { value: 0 },
+    uPoolBase: { value: 0 },
+    uPoolFalloff: { value: 0.12 },
     uSunDisk: { value: new THREE.Color() },
     uMoonLight: { value: 0 },
     uStarVis: { value: 0 },
@@ -497,6 +510,14 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     uniforms.uFogDensity.value = uniforms.uFogDensity.value * (1 + 0.6 * cover) + 0.0011 * w.rain + 0.0026 * (w.snow || 0) + 0.0065 * w.mist * w.mist;
     // Mist hugs the ground: denser low down, thinning faster with height.
     uniforms.uFogFalloff.value = 0.022 + 0.03 * w.mist;
+    // Inside the cloud on a hilltop: grey within a hundred metres.
+    uniforms.uFogDensity.value += 0.022 * (w.inCloud || 0) * (w.inCloud || 0);
+    // Valley mist: dense on the valley floor, thinning to nothing at its top.
+    const pool = w.pool || 0;
+    uniforms.uPoolDensity.value = 0.07 * smooth(0, 0.6, pool);
+    const floor = (w.poolTop || 0) - 25 - 50 * pool;
+    uniforms.uPoolBase.value = floor;
+    uniforms.uPoolFalloff.value = 2.6 / Math.max(15, (w.poolTop || 0) - floor);
     uniforms.uSkyHaze.value = Math.min(0.92, 0.85 * w.mist + 0.45 * w.rain);
     state.cloudCover = cover;
 

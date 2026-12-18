@@ -5,7 +5,9 @@
 // south through the middle of the land and east past the south-east highlands,
 // cutting a short gorge there, to reach the sea. Three tributaries join it:
 // the beck that drains the western mountain tarn, the slow outflow of the lake
-// district, and a stream from the north-east lake.
+// district, and a stream from the north-east lake. Smaller becks follow the
+// land's own drainage lines into it, and one runs from the south-east hills
+// straight to the sea.
 //
 // Courses were found offline as least-cost routes over the land (cheap through
 // low ground, dear to climb) and are fixed here as control points, so the
@@ -48,6 +50,43 @@ const COURSES = [
   // From the north-east lake round the central fells.
   { name: 'fells', fromLake: [2350, -2150], w0: 5, w1: 11, depth: 1.1, phase: 2.2,
     ctrl: [[2326, -1745], [2320, -1720], [1800, -1880], [1400, -1800], [1000, -1600], [840, -1360], [600, -1120], [400, -800], [-520, -280], [-760, -80], [-1160, -80]] },
+  // Becks: where the land itself drains. Found offline by routing water over
+  // the landform (pits filled, each cell draining to its lowest neighbour,
+  // flow accumulated downhill) and keeping the biggest catchments that no
+  // river above already drains; fixed here like the rest.
+  // Off the western massif, the largest of them (about 10 km² of hill),
+  // through the lake in the foothills.
+  { name: 'westbeck', beck: true, fromLake: [-3700, 2050], w0: 3, w1: 6, depth: 0.8, phase: 0.9,
+    ctrl: [[-3765, 2190], [-3790, 2210], [-3850, 2250], [-3750, 2300], [-3650, 2300], [-3550, 2350], [-3450, 2300], [-3400, 2400], [-3400, 2500], [-3500, 2600],
+      [-3450, 2700], [-3350, 2750], [-3250, 2750], [-3150, 2850], [-3050, 2900], [-2950, 2900], [-2850, 2800], [-2750, 2800], [-2650, 2750], [-2550, 2650],
+      [-2500, 2550], [-2400, 2450], [-2300, 2350], [-2200, 2250], [-2100, 2150], [-2000, 2050], [-1900, 1950], [-1800, 1850], [-1700, 1750], [-1600, 1650],
+      [-1500, 1550], [-1400, 1450], [-1300, 1350], [-1200, 1250], [-1100, 1150], [-1000, 1050]] },
+  // A slow lowland stream east across the middle country to the estuary.
+  { name: 'midbeck', beck: true, w0: 2, w1: 6, depth: 0.8, phase: 2.7,
+    ctrl: [[150, -400], [250, -450], [350, -500], [450, -500], [550, -600], [650, -650], [750, -750], [850, -650], [950, -550], [1050, -500],
+      [1100, -400], [1200, -300], [1300, -300], [1400, -350], [1500, -450], [1600, -350], [1700, -250], [1800, -300], [1900, -300], [2000, -250],
+      [2100, -150], [2200, -50], [2300, 50], [2400, 150], [2500, 250], [2600, 350], [2700, 450], [2800, 550], [2900, 650], [3000, 750],
+      [2950, 850], [3000, 950], [3100, 1050], [3200, 1150], [3300, 1250], [3400, 1300], [3500, 1400], [3600, 1500], [3700, 1550], [3800, 1650],
+      [3900, 1700]] },
+  // Down the hollow north of the main river's middle reach.
+  { name: 'hollowbeck', beck: true, w0: 1.6, w1: 4.5, depth: 0.7, phase: 1.9,
+    ctrl: [[-200, 1100], [-300, 1200], [-350, 1300], [-350, 1400], [-250, 1500], [-150, 1550], [-50, 1600], [50, 1650], [150, 1600], [250, 1600],
+      [350, 1550], [450, 1600], [550, 1600], [650, 1500], [750, 1550], [850, 1550], [950, 1550], [1050, 1550], [1150, 1550], [1250, 1650],
+      [1350, 1750], [1450, 1800], [1550, 1900], [1650, 2000], [1650, 2100], [1700, 2200], [1800, 2300], [1850, 2350]] },
+  // Two short burns off the southern hills.
+  { name: 'southburn', beck: true, w0: 1.4, w1: 3.5, depth: 0.6, phase: 0.2,
+    ctrl: [[1950, 3600], [1950, 3500], [1950, 3400], [1900, 3300], [1850, 3200], [1800, 3100], [1900, 3000], [1950, 2900], [1850, 2800], [1850, 2700],
+      [1850, 2600], [1900, 2550]] },
+  { name: 'shoreburn', beck: true, w0: 1.4, w1: 3.5, depth: 0.6, phase: 3.1,
+    ctrl: [[4000, 2950], [4000, 2850], [4000, 2750], [4000, 2650], [4050, 2550], [4150, 2450],
+      [4200, 2350], [4200, 2250], [4250, 2150], [4250, 2050], [4200, 1950], [4300, 1850], [4300, 1750]] },
+  // The south-east hills drain straight to the sea, not to the river.
+  { name: 'seabeck', beck: true, toSea: true, w0: 2, w1: 7, depth: 0.9, phase: 1.1, mouthStraight: 40,
+    ctrl: [[1300, -4450], [1400, -4500], [1500, -4500], [1600, -4450], [1700, -4450], [1800, -4400], [1900, -4350], [2000, -4350], [2100, -4350], [2200, -4350],
+      [2300, -4450], [2400, -4550], [2500, -4650], [2600, -4750], [2700, -4800], [2800, -4800], [2900, -4850], [3000, -4850], [3100, -4800], [3200, -4900],
+      [3300, -5000], [3400, -5100], [3500, -5150], [3600, -5150], [3700, -5200], [3800, -5250], [3900, -5350], [4000, -5300], [4100, -5200], [4200, -5100],
+      [4300, -5000], [4300, -4900], [4400, -4800], [4400, -4700], [4350, -4600], [4250, -4500], [4300, -4400], [4400, -4300], [4500, -4200], [4600, -4100],
+      [4700, -4000]] },
 ];
 
 // ── Geometry helpers ───────────────────────────────────────────────
@@ -119,17 +158,22 @@ const hash = (a, b) => { const h = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
 export function createRivers(courses = COURSES) {
   const base = courses.map(c => boxSmooth(resample(catmull(c.ctrl, 6), 25), 2));
 
-  // Valley distance field around the main river, on a 50 m grid. 'Tight'
+  // Valley distance field around the rivers, on a 50 m grid. 'Tight'
   // upland and gorge stretches report a larger distance, so the mountains
   // close in around them instead of parting for a broad valley.
   const VG = 50, VN = Math.round(2 * HALF / VG) + 1;
-  const valley = new Float32Array(VN * VN).fill(1e9);
-  {
-    const main = base[0], spec = courses[0];
+  // valley: the main river's (the mountains part for it); valleyAll adds
+  // the tributaries' narrower valleys (the hills are worn down along them).
+  const valley = new Float32Array(VN * VN).fill(1e9), valleyAll = new Float32Array(VN * VN).fill(1e9);
+  for (const [cIdx, main] of base.entries()) {
+    const spec = courses[cIdx];
+    // Becks follow the land's drainage; they do not shape it.
+    if (spec.beck) continue;
     let s = 0;
     for (let i = 0; i < main.length; i++) {
       if (i) s += Math.hypot(main[i][0] - main[i - 1][0], main[i][1] - main[i - 1][1]);
-      const [k, off] = valleyTightness(spec, s);
+      const [k0, off] = valleyTightness(spec, s);
+      const k = k0 * (cIdx === 0 ? 1 : 1.7);
       const [px, pz] = main[i];
       const R = Math.max(0, 1100 - off) / k;
       const ci = Math.round((px + HALF) / VG), cj = Math.round((pz + HALF) / VG), cr = Math.ceil(R / VG) + 1;
@@ -137,18 +181,20 @@ export function createRivers(courses = COURSES) {
         for (let q = Math.max(0, ci - cr); q <= Math.min(VN - 1, ci + cr); q++) {
           const d = Math.hypot(-HALF + q * VG - px, -HALF + j * VG - pz) * k + off;
           const at = j * VN + q;
-          if (d < valley[at]) valley[at] = d;
+          if (cIdx === 0 && d < valley[at]) valley[at] = d;
+          if (d < valleyAll[at]) valleyAll[at] = d;
         }
       }
     }
   }
-  function valleyDistance(x, z) {
+  const field = a => (x, z) => {
     const fx = clamp((x + HALF) / VG, 0, VN - 1.001), fz = clamp((z + HALF) / VG, 0, VN - 1.001);
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * VN + i;
-    return (valley[k] * (1 - u) + valley[k + 1] * u) * (1 - v) + (valley[k + VN] * (1 - u) + valley[k + VN + 1] * u) * v;
-  }
+    return (a[k] * (1 - u) + a[k + 1] * u) * (1 - v) + (a[k + VN] * (1 - u) + a[k + VN + 1] * u) * v;
+  };
+  const valleyDistance = field(valley), valleyDistanceAll = field(valleyAll);
 
-  return { courses, base, valleyDistance, finish: o => finishRivers(courses, base, o) };
+  return { courses, base, valleyDistance, valleyDistanceAll, finish: o => finishRivers(courses, base, o) };
 }
 
 // How tightly the land hugs the main river at distance s along it.
@@ -177,6 +223,11 @@ function finishRivers(courses, base, o) {
   for (const [id, spec] of courses.entries()) {
     // Ground slope along the unmeandered course decides how much it meanders.
     let line = resample(base[id], DS);
+    // A tributary ends in the main river's actual (meandering) channel.
+    if (id > 0 && !spec.toSea) {
+      const end = line[line.length - 1], h = nearestOn(rivers[0], end[0], end[1]);
+      if (h.d > 2) line = resample([...line, [rivers[0].S.x[h.i], rivers[0].S.z[h.i]]], DS);
+    }
     const n0 = line.length;
     const g = new Float32Array(n0);
     for (let i = 0; i < n0; i++) g[i] = o.height(line[i][0], line[i][1]);
@@ -264,9 +315,10 @@ function finishRivers(courses, base, o) {
   // Where each tributary joins, the main river carries more water: wider.
   const main0 = rivers[0];
   for (const r of rivers.slice(1)) {
+    if (r.spec.toSea) { r.join = -1; continue; }
     const j = nearestOn(main0, r.S.x[r.N - 1], r.S.z[r.N - 1]).i;
     r.join = j;
-    const add = r.spec.w1 * 0.45;
+    const add = r.spec.w1 * (r.spec.beck ? 0.2 : 0.45);
     for (let i = j; i < main0.N; i++) main0.S.w[i] += add * smooth(j, j + 25, i);
   }
 
@@ -284,10 +336,11 @@ function finishRivers(courses, base, o) {
       for (const sd of [-1, 1]) for (const e of [5, 10, 18, 28]) m = Math.min(m, o.height(S.x[i] + px * sd * (hw + e), S.z[i] + pz * sd * (hw + e)) + 0.3);
       target[i] = m - (spec.depth > 1.5 ? 1.0 : 0.6);
     }
+    let outlet = null;
     if (spec.fromLake && o.lakes) {
       // Outflow: the stream leaves the lake at the lake's own level.
       const lake = o.lakes.find(l => Math.hypot(l.x - spec.fromLake[0], l.z - spec.fromLake[1]) < 5);
-      if (lake) { target[0] = lake.level; for (let i = 1; i < Math.min(N, 6); i++) target[i] = Math.min(target[i], lake.level); }
+      if (lake) { outlet = lake.level; target[0] = lake.level; for (let i = 1; i < Math.min(N, 6); i++) target[i] = Math.min(target[i], lake.level); }
     }
     const L = new Float32Array(N);
     L[0] = target[0];
@@ -297,6 +350,9 @@ function finishRivers(courses, base, o) {
     for (let pass = 0; pass < 3; pass++) {
       const sm = smoothArray(L, 10);
       for (let i = 0; i < N; i++) L[i] = Math.min(sm[i], target[i]);
+      // (The lip of a lake's outlet holds at the lake's level, however
+      // steeply the stream falls away below it.)
+      if (outlet !== null) for (let i = 0; i < Math.min(N, 4); i++) L[i] = Math.max(L[i], Math.min(target[i], outlet - 0.1 * i));
       for (let i = 1; i < N; i++) L[i] = Math.min(L[i], L[i - 1] - 0.0002 * DS);
     }
     return L;
@@ -311,7 +367,7 @@ function finishRivers(courses, base, o) {
   for (let i = 0; i < main.N; i++) main.S.level[i] = Math.max(main.S.level[i], o.seaLevel);
   for (const r of rivers.slice(1)) {
     const L = levelOf(r);
-    const joinLevel = main.S.level[r.join];
+    const joinLevel = r.join < 0 ? o.seaLevel : main.S.level[r.join];
     for (let i = 0; i < r.N; i++) L[i] = Math.max(L[i], joinLevel + (r.N - 1 - i) * 0.0003 * DS);
     r.S.level.set(L);
   }
@@ -342,7 +398,9 @@ function finishRivers(courses, base, o) {
       for (let i = 0; i < N; i++) {
         // Deep cuts through high ground become rocky canyon walls; the rest
         // have earth banks whose height follows the land.
-        S.canyon[i * 2 + k] = smooth(11, 22, rs[i]);
+        // (A beck through a sill cuts a grassy V-shaped dell first; only
+        // the deepest cuts are rock.)
+        S.canyon[i * 2 + k] = spec.beck ? smooth(20, 34, rs[i]) : smooth(11, 22, rs[i]);
         S.bankH[i * 2 + k] = clamp(0.35 + 0.22 * rs[i], 0.45, 2.4);
       }
     }

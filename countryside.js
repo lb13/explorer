@@ -29,10 +29,10 @@ const PI2 = Math.PI * 2;
  * @param {(x:number,z:number)=>number} o.riverDistanceAt
  * @param {(x:number,z:number)=>{conifer:number,broadleaf:number}} o.standsAt
  * @param {(x:number,z:number)=>any} o.nearLake
- * @param {(z:number)=>number} o.coastX
+ * @param {(x:number,z:number)=>number} o.coastU  metres seaward of the waterline
  */
 export function planCountryside(o) {
-  const { height, biomeAt, riverDistanceAt, standsAt, nearLake, coastX } = o;
+  const { height, biomeAt, riverDistanceAt, standsAt, nearLake, coastU } = o;
 
   // ── Ground masks (0–1) ──────────────────────────────────────────
   // slope is 1 − normal.y.
@@ -84,7 +84,7 @@ export function planCountryside(o) {
         if (!best) break;
         [bx, bz] = best;
       }
-      if (x > coastX(z) - 150 || riverDistanceAt(bx, bz) < 70 || nearLake(bx, bz)) continue;
+      if (coastU(x, z) > -150 || riverDistanceAt(bx, bz) < 70 || nearLake(bx, bz)) continue;
       const biome = biomeAt(bx, bz);
       if (biome === 'coast') continue;
       const st = standsAt(bx, bz);
@@ -149,7 +149,7 @@ export function planCountryside(o) {
   const mix = (c, col, t) => { if (t <= 0) return; c.r += (col[0] - c.r) * t; c.g += (col[1] - c.g) * t; c.b += (col[2] - c.b) * t; };
   /** Tint a terrain vertex colour (THREE.Color, linear) in place. */
   function tint(c, x, z, h, slope, biome) {
-    if (x > coastX(z) - 40 || biome === 'alpine' && h > 200) return;
+    if (coastU(x, z) > -40 || biome === 'alpine' && h > 200) return;
     masks(x, z, h, slope, biome, mk);
     const grassy = (biome === 'temperate' || biome === 'highlands' || biome === 'heath') ? mk.open : 0.4 * mk.open;
     // Grazed lawn and lush grass in broad swathes, tussocks in between.
@@ -316,14 +316,14 @@ function addSnowCap(material, snowLine, key) {
  * @param {object} o
  */
 export function createCountryside(THREE, o) {
-  const { scene, plan, heightAt, biomeAt, riverDistanceAt, standsAt, nearLake, coastX, addCollider, isMobile, seasons } = o;
+  const { scene, plan, heightAt, biomeAt, riverDistanceAt, standsAt, nearLake, coastU, addCollider, isMobile, seasons } = o;
   const avoid = o.avoid || [];
   const nearAvoid = (x, z, pad = 0) => avoid.some(a => Math.hypot(a.x - x, a.z - z) < a.r + pad);
   const slopeAt = (x, z) => {
     const gx = (heightAt(x + 2, z) - heightAt(x - 2, z)) / 4, gz = (heightAt(x, z + 2) - heightAt(x, z - 2)) / 4;
     return 1 - 1 / Math.sqrt(1 + gx * gx + gz * gz);
   };
-  const dry = (x, z, pad = 0) => x < coastX(z) - 60 && riverDistanceAt(x, z) > 18 + pad && !nearLake(x, z) && !plan.pondNear(x, z, 3 + pad);
+  const dry = (x, z, pad = 0) => coastU(x, z) < -60 && riverDistanceAt(x, z) > 18 + pad && !nearLake(x, z) && !plan.pondNear(x, z, 3 + pad);
   const wooded = (x, z) => { const s = standsAt(x, z); return Math.max(s.conifer, s.broadleaf); };
   const group = new THREE.Group();
   group.name = 'countryside';
@@ -470,7 +470,7 @@ export function createCountryside(THREE, o) {
     for (let z = -5400; z <= 5400; z += 300) {
       for (let x = -5400; x <= 4000; x += 300) {
         const h = heightAt(x, z);
-        if (h < 3 || h > 120 || x > coastX(z) - 500) continue;
+        if (h < 3 || h > 120 || coastU(x, z) > -500) continue;
         const b = biomeAt(x, z);
         if (b !== 'temperate' && b !== 'highlands' && b !== 'heath') continue;
         if (wooded(x, z) > 0.25 || riverDistanceAt(x, z) < 90 || nearLake(x, z) || nearAvoid(x, z, 250)) continue;

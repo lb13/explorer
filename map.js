@@ -154,7 +154,7 @@ export function createMap(o) {
           // Water.
           // Only the eastern sea is water; inland hollows below sea level are dry.
           const lakeLevel = o.lakeLevel ? o.lakeLevel(x, z) : null;
-          if ((h < o.seaLevel && x > 4400) || (lakeLevel !== null && h < lakeLevel)) {
+          if ((h < o.seaLevel && (o.isSea ? o.isSea(x, z) : x > 4400)) || (lakeLevel !== null && h < lakeLevel)) {
             const depth = Math.max(0, Math.min(1, ((lakeLevel !== null ? lakeLevel : o.seaLevel) - h) / 8));
             r = 0.16 - depth * 0.06; gg = 0.3 - depth * 0.08; b = 0.42 - depth * 0.06;
           } else if (o.riverDistance(x, z) < 9) {
