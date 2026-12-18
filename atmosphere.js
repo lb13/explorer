@@ -67,12 +67,23 @@ float cFbmN(vec2 p, const int octaves) {
   return s;
 }
 float cFbm(vec2 p) { return cFbmN(p, CLOUD_OCTAVES); }
+// The deck is a layer 1500 m up, fixed to the world (so the clouds overhead
+// are the ones whose shadows cross the land), on a shell curved down toward
+// the horizon so it ends some 13 km away rather than at infinity.
+const float CLOUD_BASE = 1500.0;
+const float CLOUD_CURVE = 60000.0;
+float cloudRayDist(float h, float alt) {
+  float r0 = CLOUD_CURVE + clamp(cameraPosition.y, 0.0, alt - 50.0), r1 = CLOUD_CURVE + alt;
+  return -r0 * h + sqrt(r0 * r0 * h * h + r1 * r1 - r0 * r0);
+}
 // Coverage (0..1) of the cloud deck looking along dir (h = dir.y > 0).
 float cloudDensity(vec3 dir, float h, out vec2 cp, out float n, out float thr) {
-  cp = dir.xz / (h + 0.08) * 1.1 + uCloudOffset;
-  n = cFbm(cp);
+  float t = cloudRayDist(h, CLOUD_BASE);
+  cp = (cameraPosition.xz + dir.xz * t) / CLOUD_BASE * 1.1 + uCloudOffset;
+  // Fewer octaves far off, where they would only shimmer.
+  n = cFbmN(cp, CLOUD_OCTAVES - int(clamp(t / 4500.0, 0.0, 2.0)));
   thr = mix(0.74, 0.2, uCloudCover);
-  float dens = smoothstep(thr, thr + 0.16, n);
+  float dens = smoothstep(thr, thr + 0.12, n);
   return max(dens, smoothstep(0.82, 1.0, uCloudCover) * 0.96);
 }
 `;
@@ -226,6 +237,8 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     uCloudOffset: { value: new THREE.Vector2() },
     uCloudLit: { value: new THREE.Color() },
     uCloudShade: { value: new THREE.Color() },
+    uCirrus: { value: 0 },
+    uCirrusCol: { value: new THREE.Color() },
     uSkyHaze: { value: 0 },
     uCloudShadow: { value: 0 }
   };
@@ -259,7 +272,7 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
 
   // ── Sky dome ──
   const skyMat = new THREE.ShaderMaterial({
-    defines: { CLOUD_OCTAVES: isMobile ? 4 : 5 },
+    defines: { CLOUD_OCTAVES: isMobile ? 4 : 5, LIGHT_STEPS: isMobile ? 2 : 3, LIGHT_OCTAVES: isMobile ? 2 : 3, CIRRUS_OCTAVES: isMobile ? 3 : 4 },
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
     uniforms,
     vertexShader: /* glsl */`
@@ -276,6 +289,8 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
       uniform vec2 uCloudOffset;
       uniform vec3 uCloudLit;
       uniform vec3 uCloudShade;
+      uniform float uCirrus;
+      uniform vec3 uCirrusCol;
       uniform float uSkyHaze;
       varying vec3 vDir;
       ${CLOUD_GLSL}
@@ -286,18 +301,54 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
         if (h <= 0.0 || uCloudCover < 0.01) return vec4(0.0);
         vec2 cp; float n, thr;
         float dens = cloudDensity(dir, h, cp, n, thr);
-        // Light from the sun side: sample toward the sun and compare thickness.
-        float n2 = cFbmN(cp + normalize(uSunDir.xz + 1e-4) * 0.09, 3);
-        float lit = clamp(0.55 + (n - n2) * 5.0, 0.0, 1.0) * (1.0 - uCloudCover * 0.55);
-        float thick = smoothstep(thr, thr + 0.45, n) * 0.6 + uCloudCover * 0.4;
-        vec3 col = mix(uCloudLit, uCloudShade, clamp(thick - lit * 0.5, 0.0, 1.0));
-        float mu = max(dot(dir, uSunDir), 0.0);
-        col += uCloudLit * pow(mu, 10.0) * 0.6 * (1.0 - thick);              // silver lining
+        if (dens < 0.003) return vec4(0.0);
+        // Read the noise as a height field: the further it rises above the
+        // threshold the thicker the cloud. Light reaches a point through the
+        // cloud between it and the sun, so march a few steps sunward.
+        float thick = clamp((n - thr) / max(1.0 - thr, 0.2), 0.0, 1.0);
+        vec2 toSun = normalize(uSunDir.xz + 1e-4) * 0.06;
+        float depth = 0.0;
+        for (int i = 1; i <= LIGHT_STEPS; i++) {
+          float ni = cFbmN(cp + toSun * float(i), LIGHT_OCTAVES);
+          depth += max(ni - thr, 0.0);
+        }
+        depth = depth / float(LIGHT_STEPS) + thick * 0.35;
+        // A low sun shines in under the deck and lights its edges and bases:
+        // evening cumulus glow rather than go dark.
+        float sunUp = smoothstep(0.02, 0.35, uSunDir.y);
+        float trans = exp(-depth * mix(2.5, 7.0, sunUp));
+        float powder = 1.0 - exp(-thick * 6.0 - 0.3);
+        // Forward scattering lights thin edges against the sun.
+        float mu = dot(dir, uSunDir);
+        float g = 0.6, fwd = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5) * 0.08;
+        float sunLight = trans * powder * (0.85 + 0.6 * max(mu, 0.0)) * (1.0 - uCloudCover * 0.45);
+        // Thick bases sit in their own shade; thin wisps let the sky through.
+        vec3 ambient = uCloudShade * (1.05 - 0.4 * thick * sunUp);
+        vec3 col = mix(ambient, uCloudLit, clamp(sunLight, 0.0, 1.0));
+        col += uCloudLit * fwd * (1.0 - thick) * (1.0 - uCloudCover * 0.6);
         // Distant cloud melts into the horizon haze.
         float far = smoothstep(0.32, 0.0, h);
         col = mix(col, atmoScatter(dir), far * 0.75);
         dens *= smoothstep(0.0, 0.07, h);
         return vec4(col, dens);
+      }
+      // High cirrus, 8 km up: thin streaks drawn out along the wind. They
+      // keep the sun for a while after it has left the land.
+      vec4 cirrusLayer(vec3 dir, float h) {
+        if (h <= 0.0 || uCirrus < 0.01) return vec4(0.0);
+        float t = cloudRayDist(h, 8000.0);
+        vec2 q = (cameraPosition.xz + dir.xz * t) / 5000.0 + uCloudOffset * 0.6;
+        vec2 warp = vec2(cNoise(q * 0.6 + 3.1), cNoise(q * 0.6 + 7.7)) - 0.5;
+        vec2 sq = vec2(q.x * 0.55, q.y * 1.7) + warp * vec2(0.9, 1.2);
+        float n = cFbmN(sq, CIRRUS_OCTAVES);
+        // Patches of streaks, not an even sheet.
+        float patchy = smoothstep(0.35, 0.65, cNoise(q * 0.35 + 11.0));
+        float a = smoothstep(0.78 - 0.3 * uCirrus, 1.0, n) * patchy * uCirrus * 0.7;
+        a *= smoothstep(0.03, 0.25, h);
+        float mu = max(dot(dir, uSunDir), 0.0);
+        vec3 col = uCirrusCol * (1.0 + 0.8 * pow(mu, 6.0));
+        col = mix(col, atmoScatter(dir), smoothstep(0.25, 0.0, h) * 0.6);
+        return vec4(col, a);
       }
       void main() {
         vec3 dir = normalize(vDir);
@@ -328,6 +379,8 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
           vec3 moonCol = vec3(0.92, 0.94, 1.0) * (lit * maria * 1.6 + 0.035) * uMoonLight;
           col = mix(col, moonCol + col * 0.25, edge * horizonMask);
         }
+        vec4 ci = cirrusLayer(dir, h);
+        col = mix(col, ci.rgb, ci.a);
         vec4 cl = cloudLayer(dir, h);
         col = mix(col, cl.rgb, cl.a);
         // Mist and rain veil the sky itself, most strongly near the horizon.
@@ -533,10 +586,22 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     // Cloud colours: sunlit tops pick up the sun's colour; shaded bases are
     // the sky's grey. Both darken at night and under rain.
     const light = 0.12 + 0.88 * state.daylight;
-    uniforms.uCloudLit.value.copy(uniforms.uHorizon.value).lerp(state.sunColour, 0.45 * (1 - state.night))
-      .multiplyScalar((1.12 - 0.5 * heavy - 0.25 * w.rain) * light + 0.04);
+    // 1500 m up, the deck keeps the sun a little after the land loses it,
+    // and takes on its colour when it is low.
+    const cloudSun = Math.max(light, 0.12 + 0.88 * smooth(-0.06, 0.1, e));
+    uniforms.uCloudLit.value.copy(uniforms.uHorizon.value).lerp(state.sunColour, (0.45 + 0.3 * (1 - smooth(0.04, 0.3, e))) * (1 - state.night))
+      .multiplyScalar((1.12 - 0.5 * heavy - 0.25 * w.rain) * cloudSun + 0.04);
     uniforms.uCloudShade.value.copy(uniforms.uHorizon.value).multiplyScalar((0.62 - 0.2 * heavy - 0.22 * w.rain) * light + 0.02);
     greyOut(uniforms.uCloudShade.value, 0.6, 1.0);
+    // Cirrus comes and goes over a few hours (from the clock, so everyone
+    // sees the same sky), is commonest in fair and broken weather, and is
+    // hidden above a closed deck. Up there the sun sets later.
+    const cirrusSwing = 0.5 + 0.5 * Math.sin(tSec / 16920 + 1.3) * Math.sin(tSec / 61300 + 0.4);
+    uniforms.uCirrus.value = (0.15 + 0.85 * cirrusSwing) * (0.45 + 0.55 * smooth(0.05, 0.35, cover)) * (1 - heavy) * (1 - w.mist * 0.6);
+    const highSun = smooth(-0.08, 0.05, e);
+    sunColourTrack(uniforms.uCirrusCol.value, Math.max(e, -0.02));
+    uniforms.uCirrusCol.value.lerp(uniforms.uHorizon.value, 0.35)
+      .multiplyScalar(0.05 + 1.25 * highSun);
 
     const sunBlock = 1 - 0.82 * heavy;
     state.sunIntensity *= sunBlock;

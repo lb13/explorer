@@ -123,7 +123,8 @@ for (let i = 0; i < cloudCount; i++) {
   cloud.position.set(cx, 470 + Math.random() * 310, cz);
   cloud.scale.set(size * (1.4 + Math.random() * 0.8), size * (0.38 + Math.random() * 0.28), 1);
   cloud.userData.drift = 1.2 + Math.random() * 2.8;
-  scene.add(cloud);
+  // No longer drawn: the sky dome's world-fixed deck and cirrus (atmosphere.js)
+  // took their place. Still made, as they draw on the seeded sequence.
   clouds.push(cloud);
 }
 
