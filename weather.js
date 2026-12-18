@@ -6,8 +6,14 @@
 // blend into each other over the last quarter hour, so rain arrives under
 // thickening cloud rather than switching on.
 //
-// Add ?weather=rain (clear, fair, cloudy, overcast, drizzle, rain, mist) to the
-// URL to pin one for testing.
+// Rain or snow: each spell also has a freezing level, low in a cold winter
+// spell and high in summer. Above it rain falls as snow (sleet near it), and
+// snow that falls below the season's snowline lies there for a while, the
+// fresh snowline creeping back up the hills as it melts over the next hours.
+// That too comes from the clock, so everyone sees the same snow.
+//
+// Add ?weather=rain (clear, fair, cloudy, overcast, drizzle, rain, mist, snow)
+// to the URL to pin one for testing.
 
 export const WEATHER_TYPES = {
   clear:    { label: 'CLEAR',    cover: 0.06, rain: 0,    mist: 0,    wind: 0.25 },
@@ -16,7 +22,9 @@ export const WEATHER_TYPES = {
   overcast: { label: 'OVERCAST', cover: 0.92, rain: 0,    mist: 0.25, wind: 0.45 },
   drizzle:  { label: 'DRIZZLE',  cover: 0.96, rain: 0.3,  mist: 0.45, wind: 0.35 },
   rain:     { label: 'RAIN',     cover: 1,    rain: 0.85, mist: 0.3,  wind: 0.8 },
-  mist:     { label: 'MIST',     cover: 0.45, rain: 0,    mist: 1,    wind: 0.08 }
+  mist:     { label: 'MIST',     cover: 0.45, rain: 0,    mist: 1,    wind: 0.08 },
+  // Only when pinned with ?weather=snow: rain with the freezing level on the floor.
+  snow:     { label: 'SNOW',     cover: 1,    rain: 0.7,  mist: 0.3,  wind: 0.35 }
 };
 
 const SPELL_MINUTES = 45;
@@ -49,9 +57,50 @@ function spellType(index) {
   return 'fair';
 }
 
-export function createWeather({ override } = {}) {
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+// The summer snowline: above it snow lies all year.
+const SUMMER_LINE = 262;
+
+/**
+ * @param {object} [o]
+ * @param {string} [o.override]  a pinned weather type
+ * @param {() => number} [o.snowLine]  the season's snowline in metres
+ */
+export function createWeather({ override, snowLine = () => SUMMER_LINE } = {}) {
   const pinned = override && WEATHER_TYPES[override] ? override : null;
-  const state = { cover: 0, rain: 0, mist: 0, wind: 0.3, wetness: 0, name: 'clear', label: 'CLEAR', pinned };
+  const state = {
+    cover: 0, rain: 0, mist: 0, wind: 0.3, wetness: 0, name: 'clear', label: 'CLEAR', pinned,
+    // Freezing level (m), the share of the precipitation falling as snow where
+    // you are, rain and snow amounts there, and how far down fresh snow lies.
+    freeze: 400, snowShare: 0, liquid: 0, snow: 0, freshSnowLine: Infinity
+  };
+
+  // How cold a spell is: in deep winter the freezing level can fall below the sea.
+  function freezeLevel(index, base) {
+    const winterness = clamp01((SUMMER_LINE - base) / 150);
+    const chill = hash(index * 7 + 3);
+    return base + 80 - 330 * winterness * chill * chill * chill;
+  }
+  // Lowest fresh snow, from the last day or so of spells.
+  function freshLine(minutes, base) {
+    const index = Math.floor(minutes / SPELL_MINUTES);
+    const melt = 9 + 24 * clamp01((base - 112) / 150);   // metres an hour
+    let line = Infinity;
+    for (let j = index - 40; j <= index; j++) {
+      const T = WEATHER_TYPES[spellType(j)];
+      if (T.rain < 0.2) continue;
+      const fl = freezeLevel(j, base) + 15;
+      if (fl >= base) continue;
+      const start = j * SPELL_MINUTES, end = start + SPELL_MINUTES;
+      // It settles over the spell, then melts back uphill.
+      const l = minutes < end ? base + (fl - base) * smooth(0, 1, (minutes - start) / SPELL_MINUTES)
+        : fl + melt * (minutes - end) / 60;
+      line = Math.min(line, l);
+    }
+    return line;
+  }
+  let freshTimer = 0;
   let initialised = false;
 
   function sample(date) {
@@ -73,9 +122,25 @@ export function createWeather({ override } = {}) {
     };
   }
 
-  function update(date, dt) {
+  /** altitude: the height of the viewer, for rain or snow where you are. */
+  function update(date, dt, altitude = 0) {
     const s = sample(date);
     state.cover = s.cover; state.rain = s.rain; state.mist = s.mist; state.name = s.name;
+    const base = snowLine();
+    const minutes = date.getTime() / 60000;
+    if (pinned) {
+      state.freeze = pinned === 'snow' ? -400 : 400;
+      state.freshSnowLine = pinned === 'snow' ? -400 : Infinity;
+    } else {
+      const index = Math.floor(minutes / SPELL_MINUTES);
+      const into = (minutes - index * SPELL_MINUTES) / SPELL_MINUTES;
+      const a = freezeLevel(index, base), b = freezeLevel(index + 1, base);
+      state.freeze = a + (b - a) * smooth(0.67, 1, into);
+      if ((freshTimer -= dt) <= 0 || !initialised) { freshTimer = 4; state.freshSnowLine = freshLine(minutes, base); }
+    }
+    state.snowShare = smooth(state.freeze - 20, state.freeze + 25, altitude);
+    state.snow = state.rain * state.snowShare;
+    state.liquid = state.rain - state.snow;
     // Gusts on top of the spell's mean wind.
     const t = date.getTime() / 1000;
     state.wind = Math.min(1, s.wind * (0.85 + 0.3 * Math.sin(t * 0.13) * Math.sin(t * 0.047 + 1.3)));
@@ -84,11 +149,12 @@ export function createWeather({ override } = {}) {
       initialised = true;
     }
     // Ground soaks in a couple of minutes and dries over ten or so.
-    if (state.rain > 0.05) state.wetness = Math.min(1, state.wetness + dt * state.rain / 90);
+    if (state.liquid > 0.05) state.wetness = Math.min(1, state.wetness + dt * state.liquid / 90);
     else state.wetness = Math.max(0, state.wetness - dt / 600);
 
-    const base = WEATHER_TYPES[state.name].label;
-    state.label = state.name === 'rain' && state.rain < 0.5 ? 'LIGHT RAIN' : base;
+    state.label = state.name === 'rain' && state.rain < 0.5 ? 'LIGHT RAIN' : WEATHER_TYPES[state.name].label;
+    if (state.rain > 0.05 && state.snowShare > 0.65) state.label = state.rain < 0.5 ? 'LIGHT SNOW' : 'SNOW';
+    else if (state.rain > 0.05 && state.snowShare > 0.25) state.label = 'SLEET';
     return state;
   }
 

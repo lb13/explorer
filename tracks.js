@@ -327,8 +327,99 @@ export function createTracks(THREE, o) {
     bed: ['Deer beds', 'Ovals of flattened grass and leaves under the trees, a few of them close together: where the deer lie up by day.']
   };
 
+  // ── Your own prints, in snow and mud ────────────────────────────
+  // Made when first needed (at run time, so it takes nothing from the
+  // world's seeded sequence). A ring of the last few hundred steps.
+  const BOOTS = isMobile ? 260 : 600;
+  let boots = null, bootAttr = null, bootN = 0, bootNext = 0, walked = 0, side = 1, bx = null, bz = null;
+  const bootLife = [];
+  function makeBoots() {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 128;
+    const g = c.getContext('2d');
+    g.filter = 'blur(1.5px)'; g.fillStyle = '#fff';
+    g.beginPath(); g.ellipse(32, 42, 24, 36, 0, 0, Math.PI * 2); g.fill();   // sole
+    g.beginPath(); g.ellipse(32, 102, 19, 20, 0, 0, Math.PI * 2); g.fill();   // heel
+    const tex = new THREE.CanvasTexture(c);
+    const geo = new THREE.PlaneGeometry(0.17, 0.36).rotateX(-Math.PI / 2);
+    bootAttr = new THREE.InstancedBufferAttribute(new Float32Array(BOOTS * 2), 2);
+    geo.setAttribute('aBoot', bootAttr);
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xffffff, map: tex, transparent: true, depthWrite: false, roughness: 1,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4
+    });
+    mat.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec2 aBoot;\nvarying vec2 vBoot;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvBoot = aBoot;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vBoot;')
+        .replace('#include <map_fragment>', `
+  float bA = texture2D(map, vMapUv).a;
+  diffuseColor.rgb = vBoot.y > 0.5 ? vec3(0.3, 0.37, 0.5) : vec3(0.07, 0.05, 0.035);
+  diffuseColor.a *= bA * vBoot.x;`);
+    };
+    mat.customProgramCacheKey = () => 'boots';
+    if (o.attach) o.attach(mat);
+    boots = new THREE.InstancedMesh(geo, mat, BOOTS);
+    boots.count = 0;
+    boots.frustumCulled = false;
+    boots.userData.noChunk = true; boots.userData.settled = true;
+    boots.renderOrder = 1;
+    scene.add(boots);
+  }
+  // Lying snow here? (The ground shader's line, less its fine noise.)
+  function snowyAt(x, y, z, line) {
+    const l = line + 22 * Math.sin(x * 0.0041) * Math.cos(z * 0.0053) + 10 * Math.sin(x * 0.023 + z * 0.019);
+    return y > l + 10;
+  }
+  function stepBoots(dt, env) {
+    const { player } = env;
+    if (bx === null || !env.grounded) { bx = player.x; bz = player.z; }
+    const d = Math.hypot(player.x - bx, player.z - bz);
+    const dir = Math.atan2(player.x - bx, player.z - bz);
+    if (d > 0 && d < 5) walked += d;
+    bx = player.x; bz = player.z;
+    if (walked > 0.78 && env.grounded) {
+      walked = 0;
+      side = -side;
+      const x = player.x + Math.cos(dir) * 0.13 * side, z = player.z - Math.sin(dir) * 0.13 * side;
+      const y = heightAt(x, z);
+      const snow = snowyAt(x, y, z, env.snowLine ?? 1e9);
+      const mud = mudAt(x, z) > 0.5;
+      if (snow || mud) {
+        if (!boots) makeBoots();
+        const i = bootNext;
+        bootNext = (bootNext + 1) % BOOTS;
+        bootN = Math.min(BOOTS, bootN + 1);
+        const e = 0.5;
+        _n.set(heightAt(x - e, z) - heightAt(x + e, z), 2 * e, heightAt(x, z - e) - heightAt(x, z + e)).normalize();
+        _q.setFromUnitVectors(_up, _n).multiply(_qy.setFromAxisAngle(_up, dir + Math.PI));
+        _m.compose(_p.set(x, y + 0.03, z), _q, _s.set(1, 1, 1));
+        boots.setMatrixAt(i, _m);
+        bootLife[i] = { a: snow ? 0.95 : 0.65, snow };
+        bootAttr.setXY(i, bootLife[i].a, snow ? 1 : 0);
+        boots.count = bootN;
+        boots.instanceMatrix.needsUpdate = true;
+        bootAttr.needsUpdate = true;
+      }
+    }
+    // Prints fade: fresh snowfall fills them, mud slowly dries.
+    if (boots && bootN) {
+      const fade = dt * (1 / 2400 + (env.snowing || 0) / 150);
+      for (let i = 0; i < bootN; i++) {
+        const b = bootLife[i];
+        if (!b || b.a <= 0) continue;
+        b.a = Math.max(0, b.a - fade);
+        bootAttr.setX(i, b.a);
+      }
+      bootAttr.needsUpdate = true;
+    }
+  }
+
   function update(dt, env) {
     const { player, camera, date, journal } = env;
+    stepBoots(dt, env);
     const T = clock.hours(date);
     const px = player.x, pz = player.z;
 
@@ -379,5 +470,5 @@ export function createTracks(THREE, o) {
     }
   }
 
-  return { update, prints, get list() { return list; }, trails: trailPaths };
+  return { update, prints, get list() { return list; }, trails: trailPaths, get boots() { return boots; } };
 }

@@ -88,7 +88,7 @@ import { createRuins } from './ruins.js';
 import { createJournal, findPeaks } from './journal.js';
 import { createCaves, TERRAIN_GLSL as CAVE_TERRAIN_GLSL } from './caves.js';
 import { createWeather } from './weather.js';
-import { createRain } from './rain.js';
+import { createRain, createSnow } from './rain.js';
 import { createAtmosphere, ATMOSPHERE_GLSL } from './atmosphere.js';
 import { createGrassField } from './grass-field.js';
 import { createSeasons } from './seasons.js';
@@ -143,7 +143,7 @@ if (new URLSearchParams(location.search).has('debug')) window.__explorer = { THR
 // The sun and moon are placed from the device clock and date, so day length
 // and moon phase follow the real seasons.
 const atmosphere = createAtmosphere(THREE, { scene, isMobile, latitude: 47 });
-const weather = createWeather({ override: new URLSearchParams(location.search).get('weather') });
+const weather = createWeather({ override: new URLSearchParams(location.search).get('weather'), snowLine: () => seasons.state.baseSnowLine });
 const rain = createRain(THREE, { scene, isMobile });
 // The time of year in the land: leaf colour, bare woods, dry grass, the snowline.
 const seasons = createSeasons(THREE, { override: new URLSearchParams(location.search).get('season') });
@@ -1342,7 +1342,7 @@ const mudAt = (mx, mz) => {
   if (biomeAt(mx, mz) === 'wetlands') m = Math.max(m, 0.55);
   return m;
 };
-const tracks = createTracks(THREE, { scene, heightAt, territories: wildlife.territories, mudAt, mask: trailMask, isMobile, snowLine: () => seasons.state.snowLine });
+const tracks = createTracks(THREE, { scene, heightAt, territories: wildlife.territories, mudAt, mask: trailMask, isMobile, snowLine: () => seasons.state.snowLine, attach: m => atmosphere.attach(m) });
 atmosphere.attachScene(scene);
 
 // ── Player state & local persistence ──────────────────────────────
@@ -1745,7 +1745,8 @@ function animate() {
   // Reading Date each frame also handles background tabs, timezone changes and DST.
   const localNow = new Date();
   const mins = localNow.getHours() * 60 + localNow.getMinutes();
-  const wx = weather.update(localNow, dt);
+  const wx = weather.update(localNow, dt, camera.position.y);
+  seasons.setFreshSnow(wx.freshSnowLine);
   const atmo = atmosphere.update(localNow, camera.position, wx);
   const daylight = atmo.daylight;
 
@@ -1769,7 +1770,9 @@ function animate() {
   // that thickens into overcast, so the sprites fade out as it closes.
   cloudMaterial.opacity = (0.35 + daylight * 0.3) * THREE.MathUtils.smoothstep(wx.cover, 0.05, 0.25) * (1 - THREE.MathUtils.smoothstep(wx.cover, 0.6, 0.9)) * (1 - wx.mist);
   _rainLight.copy(hemi.color).multiplyScalar(0.35 * hemi.intensity * (0.12 + 0.88 * daylight)).add(_rainTmp.copy(sun.color).multiplyScalar(0.12 * sun.intensity));
-  rain.update(elapsed, camera, wx.rain * (caves.inCave ? 1 - THREE.MathUtils.smoothstep(caves.state.s, 0.5, 3) : 1), wx.wind, _rainLight);
+  const underCover = caves.inCave ? 1 - THREE.MathUtils.smoothstep(caves.state.s, 0.5, 3) : 1;
+  rain.update(elapsed, camera, wx.liquid * underCover, wx.wind, _rainLight);
+  snowfall.update(elapsed, camera, wx.snow * underCover, wx.wind, _rainLight, innerHeight);
 
   // Movement
   const panelOpen = uiOpen();
@@ -1879,7 +1882,7 @@ function animate() {
   survivalState = survival.update(dt, {
     camera, elapsed, daylight, night: Math.max(atmo.night, caveEnclosure), rain: wx.rain * (1 - caveEnclosure), wind: wx.wind * (1 - caveEnclosure), mist: wx.mist, wading,
     altitude: THREE.MathUtils.clamp((groundY - 40) / 220, 0, 1) * (1 - caveEnclosure), blocked: panelOpen || !locked,
-    winter: seasons.state.winter * (1 - 0.6 * caveEnclosure)
+    winter: Math.min(1, seasons.state.winter + 0.4 * wx.snowShare) * (1 - 0.6 * caveEnclosure)
   });
   anomalies.update(dt, {
     camera, elapsed, daylight, night: atmo.night, cover: wx.cover, torchOn, torchAngle: torch.angle,
@@ -1916,8 +1919,8 @@ function animate() {
       : atmo.phaseName === 'MORNING' ? THREE.MathUtils.clamp(1 - (atmo.sunElevation - 0.14) / 0.25, 0, 1) : 0,
     river: riverProximity, rapids: rapidsNear, coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 220, 0, 1),
-    rain: wx.rain, wind: wx.wind, fire: survivalState.fireSound,
-    lake: audioLake, wetland: audioWetland, cave: caveEnclosure, hush: shoggoth.hush,
+    rain: wx.liquid, wind: wx.wind, fire: survivalState.fireSound,
+    lake: audioLake, wetland: audioWetland, cave: caveEnclosure, hush: Math.max(shoggoth.hush, wx.snow * 0.8),
     season: [0.05, 0.1, 0.35, 0.7, 1, 1, 1, 0.9, 0.6, 0.3, 0.1, 0.05][Math.min(11, Math.floor(seasons.state.day / 30.5))]
   });
   // Head-bob follows distance walked (one cycle per two steps), with a gentle
@@ -1954,9 +1957,13 @@ function animate() {
 
   updateChunkVisibility(distanceChunks, camera.position);
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed, date: localNow, seasonDay: seasons.state.day, sunElevation: atmo.sunElevation, audio: audioSystem, journal });
-  tracks.update(dt, { player: { x, z }, camera, date: localNow, journal, snowLine: seasons.state.snowLine, wetness: wx.wetness });
+  tracks.update(dt, { player: { x, z }, camera, date: localNow, journal, snowLine: seasons.state.snowLine, wetness: wx.wetness, snowing: wx.snow, grounded: onGround && !caves.inCave && !(window.__explorer && window.__explorer.flyHeight) });
   journal.update(dt, { camera, player: { x, z }, wildlife, anomalies, nightlife, torchOn });
   natureNotes(dt, x, z);
+  if (wx.snow > 0.25 && !caves.inCave) {
+    const winterYear = localNow.getMonth() < 6 ? localNow.getFullYear() - 1 : localNow.getFullYear();
+    journal.record('snowfall:' + winterYear, 'sky', 'Snow', 'Snow coming down, big soft flakes drifting sideways in the wind. Everything has gone quiet: no birds, no wind in the grass, only the hiss of it settling.', x, z);
+  }
   ruins.update(dt, { camera, player: { x, z }, date: localNow, atmo, journal, anomalies, torchOn, debugEvent: window.__explorer && window.__explorer.ruinsEvent });
   // Caves: a word about the dark, and the deep chamber in the journal.
   if (caves.inCave) {
@@ -2020,6 +2027,11 @@ function animate() {
 // The Shoggoth (shoggoth.js). Made last, so it takes nothing from the world's
 // seeded random sequence; where it is follows from the clock alone.
 const shoggoth = createShoggoth(THREE, { scene, heightAt, analyticHeight, isMobile, latitude: 47 });
+// Falling snow (rain.js), made here for the same reason.
+const snowfall = createSnow(THREE, { scene, isMobile });
+// Both get the same aerial perspective as everything else.
+atmosphere.attachScene(shoggoth.root);
+atmosphere.attachScene(shoggoth.world);
 if (window.__explorer) window.__explorer.shoggoth = shoggoth;
 
 animate();

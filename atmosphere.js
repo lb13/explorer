@@ -460,7 +460,7 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     greyOut(state.ambientSky, heavy * 0.6, 1.0);
     state.exposure *= 1 + 0.08 * heavy;
     // Visibility: a few km in rain, a few hundred metres in mist.
-    uniforms.uFogDensity.value = uniforms.uFogDensity.value * (1 + 0.6 * cover) + 0.0011 * w.rain + 0.0065 * w.mist * w.mist;
+    uniforms.uFogDensity.value = uniforms.uFogDensity.value * (1 + 0.6 * cover) + 0.0011 * w.rain + 0.0026 * (w.snow || 0) + 0.0065 * w.mist * w.mist;
     // Mist hugs the ground: denser low down, thinning faster with height.
     uniforms.uFogFalloff.value = 0.022 + 0.03 * w.mist;
     uniforms.uSkyHaze.value = Math.min(0.92, 0.85 * w.mist + 0.45 * w.rain);

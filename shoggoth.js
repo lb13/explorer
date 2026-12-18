@@ -737,11 +737,12 @@ export function createShoggoth(THREE, o) {
       seenTime = seen ? seenTime + dt : Math.max(0, seenTime - dt * 0.2);
       if (seenTime > 1.5) {
         const J = env.journal;
-        if (!J.has('shoggoth:first')) {
+        if (pose.mode === 'lying' || pose.rise < 0.5) {
+          // Asleep it is only a dark hill, unless you are close enough to see it breathe.
+          if (dist < 900) J.record('shoggoth:lair', 'strange', 'Where the Shoggoth sleeps', NOTES.lair, x, z, J.has('shoggoth:lair') ? null : ['SOMETHING VAST', 'Asleep in the hollow', 'It does not know you are here']);
+        } else if (!J.has('shoggoth:first')) {
           J.record('shoggoth:first', 'strange', 'The Shoggoth', NOTES.first, x, z, ['SOMETHING VAST', 'The Shoggoth', 'It does not know you are here']);
           if (J.mark) J.mark('shoggoth:night:' + pose.plan.day);
-        } else if (pose.mode === 'lying' && dist < 900) {
-          J.record('shoggoth:lair', 'strange', 'Where the Shoggoth sleeps', NOTES.lair, x, z);
         } else {
           const n = pose.plan.day;
           if (!J.has('shoggoth:night:' + n)) {
