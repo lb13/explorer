@@ -136,7 +136,10 @@ const SMOKE_FRAG = `
 uniform vec3 uSmoke; uniform float uPower; varying float vLife;
 void main(){ vec2 c = gl_PointCoord - 0.5; float a = 1.0 - smoothstep(0.1, 0.5, length(c));
   a *= smoothstep(0.0, 0.15, vLife) * (1.0 - vLife) * 0.16 * min(1.0, 0.4 + uPower);
-  gl_FragColor = vec4(uSmoke, a); }`;
+  gl_FragColor = vec4(uSmoke, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
 
 function makeRng(seed) {
   let s = seed >>> 0;
@@ -564,8 +567,9 @@ export function createSurvival(THREE, o) {
       f.glow.material.uniforms.uPower.value = power * (0.35 + 0.65 * dark);
       f.embers.material.uniforms.uTime.value = env.elapsed; f.embers.material.uniforms.uPower.value = power;
       f.smoke.material.uniforms.uTime.value = env.elapsed; f.smoke.material.uniforms.uPower.value = power;
-      if (f.cave) f.smoke.material.uniforms.uSmoke.value.setRGB(0.2 + 0.25 * power, 0.14 + 0.16 * power, 0.1 + 0.1 * power);
-      else f.smoke.material.uniforms.uSmoke.value.setScalar(0.12 + 0.45 * env.daylight);
+      // Smoke colour is scene light (tone-mapped like everything else).
+      if (f.cave) f.smoke.material.uniforms.uSmoke.value.setRGB(0.2 + 0.25 * power, 0.14 + 0.16 * power, 0.1 + 0.1 * power).convertSRGBToLinear().multiplyScalar(0.6);
+      else f.smoke.material.uniforms.uSmoke.value.setScalar(0.04 + 0.2 * env.daylight);
     }
     lightFire = nearest;
     if (nearest) {

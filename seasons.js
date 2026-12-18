@@ -23,8 +23,10 @@ const TRACKS = {
   dry: [[0, 0], [182, 0], [215, 0.65], [245, 0.65], [276, 0], [366, 0]],
   // Winter dullness: straw-coloured grass, dark conifers.
   winter: [[0, 1], [52, 1], [88, 0], [305, 0], [340, 1], [366, 1]],
-  // Snowline in metres (the peaks keep their snow above ~245 m all year).
-  snowLine: [[0, 112], [32, 100], [62, 130], [92, 200], [122, 262], [300, 262], [326, 205], [352, 135], [366, 112]]
+  // Snowline in metres. It climbs through spring and lies highest in late
+  // summer (only the tops keep snow, in drifts on their shaded sides), then
+  // comes down the hills again from October.
+  snowLine: [[0, 112], [32, 100], [62, 140], [92, 205], [122, 265], [160, 320], [230, 340], [270, 335], [300, 290], [326, 215], [352, 140], [366, 112]]
 };
 
 function sample(track, d) {
@@ -61,12 +63,18 @@ float seaNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(seaHash(i), seaHash(i + vec2(1, 0)), f.x), mix(seaHash(i + vec2(0, 1)), seaHash(i + vec2(1, 1)), f.x), f.y);
 }
-// Lying snow at a world point (0–1), on ground facing up by 'up' (0–1).
-float seasonSnow(vec3 p, float up) {
+// Lying snow at a world point (0–1), on ground facing up by 'up' (0–1) and
+// north by 'north' (−1 sunny south face … 1 shaded north face).
+float seasonSnowA(vec3 p, float up, float north) {
   float line = uSnowLine + 22.0 * sin(p.x * 0.0041) * cos(p.z * 0.0053) + 10.0 * sin(p.x * 0.023 + p.z * 0.019);
   line += (seaNoise(p.xz * 0.05) - 0.5) * 26.0 + (seaNoise(p.xz * 0.4) - 0.5) * 6.0;
-  return smoothstep(line, line + 16.0, p.y) * smoothstep(0.62, 0.86, up);
+  // The edge is ragged: snow lingers in drifts and hollows below the main
+  // cover, and longer on shaded slopes than sunny ones.
+  float drift = seaNoise(p.xz * 0.021 + 3.7) * 0.6 + seaNoise(p.xz * 0.083) * 0.4;
+  line += (drift - 0.5) * 48.0 - 26.0 * north;
+  return smoothstep(line, line + 10.0, p.y) * smoothstep(0.62, 0.86, up);
 }
+float seasonSnow(vec3 p, float up) { return seasonSnowA(p, up, 0.0); }
 vec3 seaHue(vec3 c, vec3 hue, float brighten) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   return hue * (l / max(1e-4, dot(hue, vec3(0.2126, 0.7152, 0.0722)))) * brighten;
@@ -114,9 +122,9 @@ export function createSeasons(THREE, o = {}) {
   const uniforms = {
     uTwigTex: { value: null },
     uAutumn: { value: 0 }, uLeafFall: { value: 0 }, uSpring: { value: 0 },
-    uDry: { value: 0 }, uWinter: { value: 0 }, uSnowLine: { value: 262 }
+    uDry: { value: 0 }, uWinter: { value: 0 }, uSnowLine: { value: 335 }
   };
-  const state = { day: 0, autumn: 0, leafFall: 0, spring: 0, dry: 0, winter: 0, snowLine: 262, baseSnowLine: 262, name: '' };
+  const state = { day: 0, autumn: 0, leafFall: 0, spring: 0, dry: 0, winter: 0, snowLine: 335, baseSnowLine: 335, name: '' };
   // Fresh snow from the weather can bring the line lower for a while.
   let freshLine = Infinity;
   let override = null;
@@ -175,7 +183,7 @@ float gfS = (1.0 - smoothstep(0.25, 0.7, gfSnow)) * uTuftScale`)
   {
     // The smooth vertex normal: per-triangle facets would make the snow blocky.
     vec3 sgN = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
-    float sgSnow = seasonSnow(vGroundWorld, sgN.y);
+    float sgSnow = seasonSnowA(vGroundWorld, sgN.y, clamp(-sgN.z * 2.5, -1.0, 1.0));
     diffuseColor.rgb = mix(seasonGrass(diffuseColor.rgb), SEASON_SNOW, sgSnow);
   }`);
       } else {

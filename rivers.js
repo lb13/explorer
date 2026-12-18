@@ -372,6 +372,50 @@ function finishRivers(courses, base, o) {
     r.S.level.set(L);
   }
 
+  // ── Waterfalls ─────────────────────────────────────────────────────
+  // Where a stream falls steeply (more than about 1 in 5) it does not slide
+  // down an even ramp: it drops over ledges of harder rock into plunge pools
+  // it has scoured out below them. Each steep reach becomes a staircase:
+  // a short fall, then a pool to the next lip. The pools sit on or below
+  // the even slope, so the water is cut into the land, never raised on it.
+  for (const r of rivers) {
+    const { S, N } = r;
+    r.falls = [];
+    const grade = i => (S.level[Math.max(0, i - 6)] - S.level[Math.min(N - 1, i + 6)]) / ((Math.min(N - 1, i + 6) - Math.max(0, i - 6)) * DS);
+    let i = 0;
+    while (i < N - 1) {
+      if (grade(i) < 0.2) { i++; continue; }
+      let a = i, b = i;
+      while (b < N - 1 && grade(b) >= 0.14) b++;
+      // Start at the lip: back up to where it steepens.
+      a = Math.max(0, a - 3);
+      const D = S.level[a] - S.level[b], len = (b - a) * DS;
+      i = b + 1;
+      if (D < 6 || len < 16) continue;
+      // Steps of 3–8 m, depending on how steep it is; pools between.
+      const k = Math.max(2, Math.round(D / clamp(D / len * 22, 3, 8)));
+      const La = S.level[a];
+      for (let q = a; q <= b; q++) {
+        const t = (q - a) / (b - a), j = Math.min(k - 1, Math.floor(t * k)), u = t * k - j;
+        // Each step: the drop over its first sample or two, then a pool
+        // falling very gently to the next lip.
+        const drop = smooth(0, Math.min(0.35, 1.6 * DS / (len / k)), u);
+        const stepped = La - D * (j + drop) / k - 0.01 * u * len / k;
+        S.level[q] = Math.min(S.level[q], Math.max(stepped, S.level[b]));
+      }
+      for (let q = a + 1; q < N; q++) S.level[q] = Math.min(S.level[q], S.level[q - 1] - 0.0002 * DS);
+      // Record each fall: where it plunges (the foot), and how far.
+      for (let j = 0; j < k; j++) {
+        const q0 = a + Math.round(j / k * (b - a));
+        let q1 = q0;
+        while (q1 < b && S.level[q0] - S.level[q1 + 1] < D / k * 0.92) q1++;
+        q1 = Math.min(b, q1 + 1);
+        const h = S.level[q0] - S.level[q1];
+        if (h > 2) r.falls.push({ i: q1, top: q0, x: S.x[q1], z: S.z[q1], y: S.level[q1], drop: h, reach: { a, b, drop: D } });
+      }
+    }
+  }
+
   // ── Speed, rapids, banks ─────────────────────────────────────────────
   for (const r of rivers) {
     const { S, N, spec } = r;
@@ -621,7 +665,9 @@ function finishRivers(courses, base, o) {
     return out;
   }
 
-  return { list: rivers, near, refine, bankAt, edgeDistance, centreDistance, waterAt, carve, nearestOn, DS };
+  /** Every waterfall step: {river, i, x, z, y (foot), drop, reach}. */
+  const falls = rivers.flatMap(r => r.falls.map(f => ({ river: r, ...f })));
+  return { list: rivers, near, refine, bankAt, edgeDistance, centreDistance, waterAt, carve, nearestOn, falls, DS };
 }
 
 export const RIVER_DS = DS;
