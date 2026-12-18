@@ -30,6 +30,7 @@ import { createAnomalies } from './anomalies.js';
 import { createShoggoth } from './shoggoth.js';
 import { createSurvival } from './survival.js';
 import { createFalls } from './falls.js';
+import { makeRockTexture, addSoilNormals, bakeHorizons } from './ground-textures.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const isMobile = matchMedia('(pointer: coarse)').matches || (hasTouch && !matchMedia('(pointer: fine)').matches);
@@ -196,6 +197,8 @@ for (let i = 0; i < 140; i++) {
   sctx.fillStyle = g;
   sctx.fillRect(px - r, py - r, r * 2, r * 2);
 }
+// The grain doubles as a bump map: clods and pebbles catch the light.
+addSoilNormals(soilCanvas);
 const soilTex = new THREE.CanvasTexture(soilCanvas);
 soilTex.wrapS = soilTex.wrapT = THREE.RepeatWrapping;
 soilTex.repeat.set(1400, 1400);
@@ -206,9 +209,13 @@ groundMat.roughness = 1;
 groundMat.color.set(0xffffff);
 // World-space terrain shading: two detail scales (to hide tiling), macro
 // lush/dry/soil variation from value noise, and a darker grain in hollows.
+// Bare rock (ground-textures.js), set at the end of the file: textures made
+// here would disturb the seeded layout of everything placed after them.
+const groundRock = { value: null };
 groundMat.onBeforeCompile = shader => {
   // Cave mouths cut through the hillside (caves.js).
   Object.assign(shader.uniforms, caves.terrainUniforms);
+  shader.uniforms.uRockTex = groundRock;
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
     .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGroundWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
@@ -216,6 +223,7 @@ groundMat.onBeforeCompile = shader => {
     .replace('#include <common>', `#include <common>
 varying vec3 vGroundWorld;
 ${CAVE_TERRAIN_GLSL}
+uniform sampler2D uRockTex;
 float gHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float gNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -225,12 +233,39 @@ float gNoise(vec2 p) {
     .replace('void main() {', 'void main() {\n  if (caveMouthCut(vGroundWorld)) discard;')
     .replace('#include <map_fragment>', `
   vec2 gw = vGroundWorld.xz;
-  float gDetailA = texture2D(map, gw / 8.5).r;
-  float gDetailB = texture2D(map, gw / 47.0 + vec2(0.31, 0.17)).r;
-  float gDetail = gDetailA * 0.55 + gDetailB * 0.45;`)
+  vec4 gSoilA = texture2D(map, gw / 8.5), gSoilB = texture2D(map, gw / 47.0 + vec2(0.31, 0.17));
+  float gDetail = gSoilA.r * 0.55 + gSoilB.r * 0.45;
+  vec2 gSoilN = (gSoilA.gb * 2.0 - 1.0) * 0.6 + (gSoilB.gb * 2.0 - 1.0) * 0.4;
+  // The smooth surface normal in world space (sharp on the fine terrain
+  // near the player), for rock on steep faces.
+  vec3 gN = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz);
+  float gSteep = 1.0 - abs(gN.y);
+  float gPatch = gNoise(gw * 0.06 + 13.7);
+  float gRock = smoothstep(0.22, 0.42, gSteep + (gPatch - 0.5) * 0.1);
+  // Rock, projected from all three sides so a cliff is not smeared, at two
+  // scales: ledges and joints, and the knobbly surface on them.
+  float gRockLum = 0.5;
+  vec3 gRockBump = vec3(0.0);
+  if (gRock > 0.01) {
+    vec3 tw = pow(abs(gN), vec3(4.0)); tw /= tw.x + tw.y + tw.z;
+    vec3 p = vGroundWorld;
+    vec4 rx = texture2D(uRockTex, p.zy / 7.0) * 0.65 + texture2D(uRockTex, p.zy / 2.3 + 0.37) * 0.35;
+    vec4 ry = texture2D(uRockTex, p.xz / 7.0) * 0.65 + texture2D(uRockTex, p.xz / 2.3 + 0.37) * 0.35;
+    vec4 rz = texture2D(uRockTex, p.xy / 7.0) * 0.65 + texture2D(uRockTex, p.xy / 2.3 + 0.37) * 0.35;
+    gRockLum = rx.r * tw.x + ry.r * tw.y + rz.r * tw.z;
+    vec2 nx = rx.gb * 2.0 - 1.0, ny = ry.gb * 2.0 - 1.0, nz = rz.gb * 2.0 - 1.0;
+    gRockBump = tw.x * vec3(0.0, nx.y, nx.x) + tw.y * vec3(ny.x, 0.0, ny.y) + tw.z * vec3(nz.x, nz.y, 0.0);
+  }
+  // Scree: loose stone on the steep-ish slopes of the high ground, below the
+  // crags, in tongues and fans.
+  float gScree = smoothstep(0.1, 0.2, gSteep) * (1.0 - gRock) * smoothstep(130.0, 200.0, vGroundWorld.y)
+    * smoothstep(0.42, 0.62, gNoise(gw * 0.012 + vec2(gNoise(gw * 0.05) * 1.5, 0.0)));
+  vec4 gStone = vec4(0.5, 0.5, 0.5, 0.5);
+  // (Stones of a hand to a stride across, the two scales turned to each
+  // other so they never line up into a tile.)
+  if (gScree > 0.01) gStone = texture2D(uRockTex, gw / 2.6 + 0.71) * 0.6 + texture2D(uRockTex, mat2(0.8, -0.6, 0.6, 0.8) * gw / 1.1) * 0.4;`)
     .replace('#include <color_fragment>', `#include <color_fragment>
   float gMacro = gNoise(gw * 0.0045) * 0.6 + gNoise(gw * 0.019) * 0.3 + gNoise(gw * 0.09) * 0.1;
-  float gPatch = gNoise(gw * 0.06 + 13.7);
   vec3 gBase = diffuseColor.rgb;
   vec3 gLush = gBase * vec3(0.86, 1.07, 0.8);
   vec3 gDry = gBase * vec3(1.2, 1.1, 0.78);
@@ -242,12 +277,23 @@ float gNoise(vec2 p) {
   // Bare rock on steep faces (canyon walls, crags, cut banks), in rough
   // horizontal strata; from the smooth surface normal (in world space), which
   // is sharp on the fine terrain near the player.
-  float gSteep = 1.0 - abs(normalize((vec4(vNormal, 0.0) * viewMatrix).xyz).y);
-  float gRock = smoothstep(0.22, 0.42, gSteep + (gPatch - 0.5) * 0.1);
   float gStrata = gNoise(vec2(vGroundWorld.y * 0.32 + gNoise(gw * 0.04) * 2.2 + gNoise(gw * 0.011) * 3.0, gw.x * 0.004 + gw.y * 0.003));
-  vec3 gRockCol = vec3(0.125, 0.118, 0.1) * (0.84 + 0.3 * gStrata) * mix(vec3(1.0), vec3(1.12, 0.96, 0.82), gNoise(gw * 0.03));
-  diffuseColor.rgb = mix(diffuseColor.rgb, gRockCol, gRock * 0.85);
-  diffuseColor.rgb *= 0.2 + gDetail * 0.95;`)
+  vec3 gRockCol = vec3(0.13, 0.13, 0.125) * (0.8 + 0.4 * gStrata) * mix(vec3(1.0), vec3(1.14, 0.98, 0.84), gNoise(gw * 0.03));
+  gRockCol *= 0.3 + 1.4 * gRockLum;
+  // Scree: grey stones, a little darker between them.
+  gScree *= 1.0 - smoothstep(0.42, 0.62, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b)));
+  vec3 gScreeCol = vec3(0.15, 0.15, 0.145) * (0.35 + 1.3 * gStone.r) * (0.7 + 0.6 * gStone.a);
+  diffuseColor.rgb = mix(diffuseColor.rgb, gScreeCol, gScree * 0.8);
+  diffuseColor.rgb *= mix(0.2 + gDetail * 0.95, 1.0, gScree * 0.8);
+  diffuseColor.rgb = mix(diffuseColor.rgb, gRockCol, gRock * 0.92);`)
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  {
+    // Relief from the textures: clods in the soil, stones in the scree, the
+    // ledges and joints of rock.
+    vec3 gBumpW = gRockBump * 1.1 * gRock + vec3(gSoilN.x, 0.0, gSoilN.y) * 0.5 * (1.0 - gRock) * (1.0 - gScree) * (1.0 - smoothstep(40.0, 260.0, length(vViewPosition)))
+      + vec3(gStone.g * 2.0 - 1.0, 0.0, gStone.b * 2.0 - 1.0) * 0.8 * gScree;
+    normal = normalize(normal + (viewMatrix * vec4(gBumpW, 0.0)).xyz);
+  }`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 #ifdef USE_FOG
   // After rain, hollows in the soil hold water: dark, glossy patches.
@@ -2056,6 +2102,30 @@ const skylife = createSkylife(THREE, {
 });
 atmosphere.attachScene(skylife.group);
 if (window.__explorer) Object.assign(window.__explorer, { skylife, atmosphere });
+// Bare rock for the terrain shader (made here, last, to keep the seeded layout).
+groundRock.value = makeRockTexture(THREE, isMobile ? 256 : 512);
+// The land's own shading (ground-textures.js): skylines in eight directions
+// for the long shadows hills cast at low sun, and open sky for the ambient
+// light in valleys. Shared by every lit material (atmosphere.js).
+{
+  const N = SEG + 1, t0 = performance.now();
+  const baked = bakeHorizons(terrainHeights, N, TERRAIN_STEP);
+  const tex = (data, format) => {
+    const t = new THREE.DataTexture(data, N, N, format);
+    t.magFilter = t.minFilter = THREE.LinearFilter;
+    t.colorSpace = THREE.NoColorSpace;
+    t.needsUpdate = true;
+    return t;
+  };
+  const U = atmosphere.uniforms;
+  U.uHorizonA.value = tex(baked.horizonA, THREE.RGBAFormat);
+  U.uHorizonB.value = tex(baked.horizonB, THREE.RGBAFormat);
+  U.uHorizonAO.value = tex(baked.ao, THREE.RedFormat);
+  // Texel centres sit on the grid's vertices.
+  U.uHorizonMap.value.set(SEG / (SIZE * N), SEG / (SIZE * N), (SEG / 2 + 0.5) / N, (SEG / 2 + 0.5) / N);
+  U.uHorizonOn.value = 1;
+  console.info('Terrain lighting baked in', Math.round(performance.now() - t0), 'ms');
+}
 // Spray at the foot of every waterfall (falls.js).
 const fallSpray = createFalls(THREE, { scene, falls: rivers.falls });
 if (window.__explorer) Object.assign(window.__explorer, { fallSpray, fallSites });

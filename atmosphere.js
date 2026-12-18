@@ -90,6 +90,34 @@ float shNoise(vec2 p) {
   vec2 u = f * f * (3.0 - 2.0 * f);
   return mix(mix(shHash(i), shHash(i + vec2(1.0, 0.0)), u.x), mix(shHash(i + vec2(0.0, 1.0)), shHash(i + vec2(1.0, 1.0)), u.x), u.y);
 }
+// The land's own shading (baked in main.js from the terrain): for each
+// point, the elevation of the skyline in eight compass directions (two
+// textures), and how much of the sky its surroundings leave open (AO).
+uniform sampler2D uHorizonA;
+uniform sampler2D uHorizonB;
+uniform sampler2D uHorizonAO;
+uniform float uHorizonOn;
+uniform vec4 uHorizonMap;   // uv = xz * map.xy + map.zw
+float atmoHorizonShade(vec3 p, vec3 dirW) {
+  if (uHorizonOn < 0.5) return 1.0;
+  vec2 uv = p.xz * uHorizonMap.xy + uHorizonMap.zw;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+  vec4 a = texture2D(uHorizonA, uv), b = texture2D(uHorizonB, uv);
+  float h[8] = float[8](a.r, a.g, a.b, a.a, b.r, b.g, b.b, b.a);
+  float f = mod(atan(dirW.z, dirW.x) / 6.2831853 * 8.0 + 8.0, 8.0);
+  int i0 = int(floor(f)) % 8;
+  float hz = mix(h[i0], h[(i0 + 1) % 8], fract(f)) * 1.5707963;
+  float el = asin(clamp(dirW.y, -1.0, 1.0));
+  // A soft edge: the sun is half a degree across, and the skyline is
+  // only known to a few metres.
+  return smoothstep(hz - 0.02, hz + 0.035, el);
+}
+float atmoTerrainAO(vec3 p) {
+  if (uHorizonOn < 0.5) return 1.0;
+  vec2 uv = p.xz * uHorizonMap.xy + uHorizonMap.zw;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return 1.0;
+  return texture2D(uHorizonAO, uv).r;
+}
 float atmoCloudShade(vec3 p) {
   if (uCloudShadow < 0.001) return 1.0;
   vec2 q = p.xz + uSunDir.xz / max(uSunDir.y, 0.2) * (1500.0 - p.y);
@@ -115,7 +143,9 @@ function patchFogChunks(THREE) {
   // Cloud shadows: dim the sun (the key light) under the clouds. Materials
   // without the atmosphere attached have uCloudShadow = 0 and are untouched.
   C.lights_fragment_begin = C.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );',
-    'getDirectionalLightInfo( directionalLight, directLight );\n\t\t#ifdef USE_FOG\n\t\tdirectLight.color *= atmoCloudShade(cameraPosition + vFogRay);\n\t\t#endif');
+    'getDirectionalLightInfo( directionalLight, directLight );\n\t\t#ifdef USE_FOG\n\t\tdirectLight.color *= atmoCloudShade(cameraPosition + vFogRay) * atmoHorizonShade(cameraPosition + vFogRay, normalize((vec4(directLight.direction, 0.0) * viewMatrix).xyz));\n\t\t#endif');
+  // Sky light is shut out where the land closes in (valley floors, gullies).
+  C.lights_fragment_end = '#if defined( RE_IndirectDiffuse ) && defined( USE_FOG )\n\tirradiance *= atmoTerrainAO(cameraPosition + vFogRay);\n#endif\n' + C.lights_fragment_end;
   C.fog_fragment = `#ifdef USE_FOG
   float atmoFog = atmoFogAmount(vFogRay);
   vec3 atmoCol = atmoScatter(normalize(vFogRay));
@@ -174,6 +204,8 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     uFogDensity: { value: 0.0004 },
     uFogFalloff: { value: 0.022 },
     uFogBase: { value: 0 },
+    uHorizonA: { value: null }, uHorizonB: { value: null }, uHorizonAO: { value: null },
+    uHorizonOn: { value: 0 }, uHorizonMap: { value: new THREE.Vector4() },
     uPoolDensity: { value: 0 },
     uPoolBase: { value: 0 },
     uPoolFalloff: { value: 0.12 },

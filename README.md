@@ -7,6 +7,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 ## Features
 
 - Land shaped in layers, the way real country is: a broad regional rise from the coast inland, uplands and tablelands, a mesh of valleys worn into the hills along every river and drainage line, rolling hills and knolls everywhere, and snow-capped massifs in the west, along the north and in the south-east (peaks above 500 m) with foothills spreading out from them. River corridors are calm and open; the country between them is broken. Rendered at ~2 m detail around the player
+- Ground that looks like what it is: cliffs and crags are grey jointed rock, mapped on all three axes so steep faces don't stretch, with bedding that follows the height and lichen on the blocks; scree lies on steep slopes below them, and soil and grass are bumped in the light near you. The hills cast real shadows: at low sun a ridge throws a long shadow across the valley below it, and hollows and gorges are darker in the sky's light than open tops
 - A dozen lakes, from a lake district in the south-west to a mountain tarn, with sandy margins and reedy shores. Wade in the shallows; out of your depth you swim
 - Organic regions instead of rectangles: pinewoods on the mountain flanks and in patches, heath on dry ground, wetlands on wet ground and around lakes, broadleaf woods in the lowlands; region colours blend into each other
 - A river network: a main river rising in the northern range and three tributaries (one tumbling down from a mountain tarn, two draining lakes), plus six becks that follow the land's own drainage (found by routing water over the land), one of them running from the south-east hills straight to the sea. Each following the lie of the land, with meanders in the flats, rapids and white water on the steep reaches, and a valley that opens out around it. A river that crosses a basin runs on a flat valley floor of silt, a stream on a hillside cuts a notch into the slope, and a beck through a rise cuts a grassy dell, so water never runs on a raised bank
@@ -67,6 +68,7 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 | `woodfloor.js` | The woodland floor: bracken, bluebells, fallen trunks and stumps |
 | `terrain-detail.js` | ~2 m terrain around the player (wrap-around height texture), blended into the coarse 13 m terrain |
 | `grass-field.js` | GPU grass that follows the player, placed from baked terrain textures |
+| `ground-textures.js` | Generated ground materials (jointed rock with normals and height, soil normals) and the terrain lighting bake: horizon angles in eight directions for hill shadows, and sky occlusion |
 | `render-utils.js` | Spatial chunking and draw-distance culling for instanced meshes; foliage shading |
 | `tree-assets.js` | Sites of the specimen oaks and birches |
 | `biome-assets.js`, `environment-assets.js` | Instanced biome plants and props |
