@@ -573,6 +573,44 @@ export function createAudioSystem() {
       g.gain.exponentialRampToValueAtTime(0.3 * k, t + 0.9);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       src.connect(lp); lp.connect(g); g.connect(dest); src.start(t); src.stop(t + dur);
+    },
+    // A wisp: one faint glassy note that swells and dies away.
+    wisp(dest, k) {
+      const t = ctx.currentTime + 0.05, dur = range(1.6, 2.6);
+      const f = [1568, 1760, 2093, 2349, 2637][Math.floor(rand() * 5)];
+      for (const [m, a] of [[1, 0.03], [2.01, 0.008]]) {
+        const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f * m;
+        o.frequency.linearRampToValueAtTime(f * m * 1.012, t + dur);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(a * k, t + dur * 0.4);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
+      }
+    },
+    // The ring taking you: a rising shimmer of bell-like notes over a low hum.
+    chime(dest, k) {
+      const t0 = ctx.currentTime + 0.05;
+      const scale = [523, 659, 784, 988, 1175, 1319, 1568, 1976, 2349, 2637];
+      for (let i = 0; i < 16; i++) {
+        const t = t0 + i * 0.13 + rand() * 0.05, f = scale[Math.min(scale.length - 1, Math.floor(i * 0.6 + rand() * 3))];
+        const dur = 2.2 + rand() * 1.5;
+        for (const [m, a] of [[1, 0.05], [2.76, 0.012], [5.4, 0.005]]) {
+          const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f * m;
+          const g = ctx.createGain();
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(a * k, t + 0.008);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur / m);
+          o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.05);
+        }
+      }
+      const hum = ctx.createOscillator(); hum.type = 'triangle'; hum.frequency.setValueAtTime(65, t0);
+      hum.frequency.exponentialRampToValueAtTime(131, t0 + 3.2);
+      const hg = ctx.createGain();
+      hg.gain.setValueAtTime(0.0001, t0);
+      hg.gain.exponentialRampToValueAtTime(0.12 * k, t0 + 1.8);
+      hg.gain.exponentialRampToValueAtTime(0.0001, t0 + 4.5);
+      hum.connect(hg); hg.connect(dest); hum.start(t0); hum.stop(t0 + 4.6);
     }
   };
   function call(name, distance01, pan) {

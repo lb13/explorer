@@ -121,6 +121,9 @@ export function createJournal(THREE, o) {
   // Waterfalls: each run of falls with more than 20 m of drop in all.
   (o.falls || []).forEach((f, i) => places.push({ id: 'falls' + i, kind: 'falls', name: FALLS_NAMES[i % FALLS_NAMES.length], x: f.x, z: f.z, h: f.drop, reach: 70, note: pick(FALLS_NOTES, i) }));
 
+  // Fairy rings (fairy.js).
+  for (const r of o.rings || []) places.push({ id: r.id, kind: 'ring', name: r.name, x: r.x, z: r.z, reach: r.reach, note: r.note });
+
   // ── Saved state ──────────────────────────────────────────────────
   let state = { found: {}, entries: [], seen: {} };
   try {
@@ -176,7 +179,7 @@ export function createJournal(THREE, o) {
   }
   function render() {
     const nFound = places.filter(p => state.found[p.id]).length;
-    const kinds = ['lake', 'falls', 'peak', 'cave', 'landmark', 'ruin'].map(k => {
+    const kinds = ['lake', 'falls', 'peak', 'cave', 'landmark', 'ruin', 'ring'].map(k => {
       const all = places.filter(p => p.kind === k), f = all.filter(p => state.found[p.id]).length;
       return all.length ? `${f}/${all.length} ${k === 'landmark' ? 'stones' : k === 'falls' ? 'falls' : k + 's'}` : '';
     }).filter(Boolean);
@@ -234,7 +237,7 @@ export function createJournal(THREE, o) {
         if (reached) {
           state.found[p.id] = Date.now();
           add('place', p.name, p.note, p.x, p.z);
-          showBanner('DISCOVERED', p.name, { lake: 'Lake', falls: `Waterfall · ${Math.round(p.h)} m`, peak: `Summit · ${Math.round(p.h)} m`, cave: 'Cave', landmark: 'Standing stones', ruin: p.sub || 'Ruin' }[p.kind]);
+          showBanner('DISCOVERED', p.name, { lake: 'Lake', falls: `Waterfall · ${Math.round(p.h)} m`, peak: `Summit · ${Math.round(p.h)} m`, cave: 'Cave', landmark: 'Standing stones', ruin: p.sub || 'Ruin', ring: 'Fairy ring' }[p.kind]);
         }
       }
     }

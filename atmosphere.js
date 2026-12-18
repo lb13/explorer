@@ -240,7 +240,12 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     uCirrus: { value: 0 },
     uCirrusCol: { value: new THREE.Color() },
     uSkyHaze: { value: 0 },
-    uCloudShadow: { value: 0 }
+    uCloudShadow: { value: 0 },
+    // Northern lights: strength, how far south the arc has come (0 low in
+    // the north, 1 overhead) and a slow clock for the curtains.
+    uAurora: { value: 0 },
+    uAuroraSouth: { value: 0 },
+    uAuroraTime: { value: 0 }
   };
 
   // ── Colour script, keyed on sin(solar elevation) ──
@@ -272,7 +277,7 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
 
   // ── Sky dome ──
   const skyMat = new THREE.ShaderMaterial({
-    defines: { CLOUD_OCTAVES: isMobile ? 4 : 5, LIGHT_STEPS: isMobile ? 2 : 3, LIGHT_OCTAVES: isMobile ? 2 : 3, CIRRUS_OCTAVES: isMobile ? 3 : 4 },
+    defines: { CLOUD_OCTAVES: isMobile ? 4 : 5, LIGHT_STEPS: isMobile ? 2 : 3, LIGHT_OCTAVES: isMobile ? 2 : 3, CIRRUS_OCTAVES: isMobile ? 3 : 4, AURORA_STEPS: isMobile ? 12 : 22 },
     side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false,
     uniforms,
     vertexShader: /* glsl */`
@@ -292,6 +297,9 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
       uniform float uCirrus;
       uniform vec3 uCirrusCol;
       uniform float uSkyHaze;
+      uniform float uAurora;
+      uniform float uAuroraSouth;
+      uniform float uAuroraTime;
       varying vec3 vDir;
       ${CLOUD_GLSL}
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -350,6 +358,41 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
         col = mix(col, atmoScatter(dir), smoothstep(0.25, 0.0, h) * 0.6);
         return vec4(col, a);
       }
+      // Northern lights: curtains hanging between about 100 and 300 km up,
+      // along a wavy east-west arc some hundreds of km to the north (-z).
+      // Each step samples one height: green low down, fading up into red
+      // and violet, with fine vertical rays that drift along the arc.
+      vec3 auroraLayer(vec3 dir, float h) {
+        if (uAurora < 0.01 || h < 0.005) return vec3(0.0);
+        float zc0 = -mix(400.0, 40.0, uAuroraSouth);
+        // Bail out early where the arc cannot be: the southern sky.
+        if (dir.z > 0.0 && uAuroraSouth < 0.5) return vec3(0.0);
+        vec3 acc = vec3(0.0);
+        float T = uAuroraTime;
+        float jit = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+        for (int i = 0; i < AURORA_STEPS; i++) {
+          float f = (float(i) + jit) / float(AURORA_STEPS);
+          float alt = 95.0 + 230.0 * f * f;
+          vec2 p = dir.xz * (alt / max(h, 0.015));
+          if (abs(p.x) > 3000.0 || abs(p.y) > 3000.0) continue;
+          // The arc: folds that slide slowly along it.
+          float fold = (cNoise(vec2(p.x / 520.0 + T * 0.012, 3.7)) - 0.5) * 260.0 + (cNoise(vec2(p.x / 140.0 - T * 0.03, 9.1)) - 0.5) * 70.0;
+          float zc = zc0 + fold;
+          float w = 26.0 + 30.0 * f;
+          float band = exp(-pow((p.y - zc) / w, 2.0));
+          // A second, fainter arc further north.
+          band += 0.45 * exp(-pow((p.y - zc + 190.0 + 60.0 * cNoise(vec2(p.x / 380.0, 1.3))) / (w * 1.4), 2.0));
+          // Rays.
+          float rays = 0.3 + 0.45 * pow(cNoise(vec2(p.x / 9.0 + T * 0.25, 4.2 + T * 0.02)), 2.0) + 0.5 * pow(cNoise(vec2(p.x / 2.6 - T * 0.4, 7.9)), 3.0);
+          // Brighter and dimmer stretches along the arc, which pulse.
+          float patchy = 0.25 + 0.75 * smoothstep(0.2, 0.7, cNoise(vec2(p.x / 700.0 - T * 0.02, 5.5)) * (0.75 + 0.25 * sin(T * 0.6 + p.x / 90.0)));
+          float lower = smoothstep(0.0, 0.08, f);
+          float fade = lower * pow(1.0 - f, 1.3);
+          vec3 c = mix(vec3(0.15, 1.0, 0.42), vec3(0.95, 0.16, 0.5), smoothstep(0.28, 0.8, f));
+          acc += c * band * rays * patchy * fade;
+        }
+        return acc * (3.0 / float(AURORA_STEPS)) * uAurora * 0.55 * smoothstep(0.0, 0.06, h);
+      }
       void main() {
         vec3 dir = normalize(vDir);
         float h = dir.y;
@@ -379,6 +422,7 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
           vec3 moonCol = vec3(0.92, 0.94, 1.0) * (lit * maria * 1.6 + 0.035) * uMoonLight;
           col = mix(col, moonCol + col * 0.25, edge * horizonMask);
         }
+        col += auroraLayer(dir, h);
         vec4 ci = cirrusLayer(dir, h);
         col = mix(col, ci.rgb, ci.a);
         vec4 cl = cloudLayer(dir, h);
@@ -631,6 +675,32 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     starMat.uniforms.uTime.value = (tSec % 3600);
     starMat.uniforms.uPixelRatio.value = Math.min(isMobile ? 1.5 : 2, window.devicePixelRatio || 1);
     stars.visible = starMat.uniforms.uStarOpacity.value > 0.002;
+    // Northern lights, from the clock so everyone sees the same display.
+    // Each night (noon to noon) has its own draw: most have none, about one
+    // in six a show low in the north (likelier near the equinoxes), and now
+    // and then a storm brings it overhead. Through the night it surges and
+    // fades in bursts, strongest around midnight.
+    {
+      const noonDay = Math.floor((tSec / 3600 - date.getTimezoneOffset() / 60 - 12) / 24);
+      const hash = k => { let x = Math.imul(noonDay ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(k, 0xc2b2ae35); x ^= x >>> 13; x = Math.imul(x, 0x27d4eb2d); x ^= x >>> 15; return (x >>> 0) / 4294967296; };
+      const equinox = 0.5 + 0.5 * Math.cos(4 * Math.PI * (dayOfYear - 80) / 365.25);
+      const chance = 0.11 + 0.1 * equinox;
+      let strength = 0, south = 0;
+      const r = hash(1);
+      if (r < chance) {
+        strength = 0.45 + 0.55 * hash(2);
+        south = 0.25 * hash(3);
+        if (r < chance * 0.18) { strength = 1.3; south = 0.55 + 0.45 * hash(4); }
+      }
+      if (auroraOverride !== null) { strength = auroraOverride; south = auroraOverride > 1 ? 0.8 : 0.15; }
+      const hh = (hours + 12) % 24 - 12; // hours from midnight
+      const burst = 0.45 + 0.55 * Math.pow(0.5 + 0.5 * Math.sin(tSec / 1500 + noonDay) * Math.sin(tSec / 3700 + 2.1), 2);
+      const show = strength * burst * (0.55 + 0.45 * Math.exp(-hh * hh / 18));
+      uniforms.uAurora.value = show * smooth(0.55, 0.95, state.night) * (1 - smooth(0.85, 1.0, cover));
+      uniforms.uAuroraSouth.value = south;
+      uniforms.uAuroraTime.value = tSec % 20000;
+      state.aurora = uniforms.uAurora.value;
+    }
     // Local sidereal time: sun hour angle plus the sun's right ascension.
     const lst = H + (dayOfYear - 80) / 365.25 * Math.PI * 2;
     _rot.makeRotationZ(-lst);
@@ -676,5 +746,6 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     });
   }
 
-  return { state, uniforms, update, attach, attachScene };
+  let auroraOverride = null;
+  return { state, uniforms, update, attach, attachScene, setAurora(v) { auroraOverride = v === null || v === undefined || Number.isNaN(v) ? null : v; } };
 }

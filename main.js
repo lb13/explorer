@@ -27,6 +27,7 @@ import { createLandform } from './landform.js';
 import { createRivers } from './rivers.js';
 import { makeWaterNormalTexture, createRiverWater, createStillWater } from './water.js';
 import { createAnomalies } from './anomalies.js';
+import { siteFairyRings, createFairyRings } from './fairy.js';
 import { createShoggoth } from './shoggoth.js';
 import { createSurvival } from './survival.js';
 import { createFalls } from './falls.js';
@@ -1552,8 +1553,16 @@ for (const f of rivers.falls) {
   if (!site) fallSites.push({ river: f.river, a: f.reach.a, x: f.x, z: f.z, drop: f.reach.drop, big: f.drop });
   else if (f.drop > site.big) Object.assign(site, { x: f.x, z: f.z, big: f.drop });
 }
+// Fairy rings (fairy.js): sited now so the journal can name them; the
+// mushrooms and wisps are made at the end with the other late additions.
+const fairySites = siteFairyRings({
+  heightAt: analyticHeight, slopeAt, riverDistanceAt, woodAt, findColliders, seaLevel: SEA_LEVEL,
+  isWet: (ax, az) => waterSurfaceAt(ax, az) > analyticHeight(ax, az) - 0.3,
+  avoid: [...caveSites, ...landmarkSites, ...ruins.places, ...fallSites]
+});
 // Field journal: named places, wildlife, the sky and the unexplained.
 journal = createJournal(THREE, {
+  rings: fairySites,
   falls: fallSites,
   height: analyticHeight, lakes: landform.lakes, lakeRadius: landform.lakeRadius,
   landmarks: landmarkSites, caves: caveSites, worldHalf: SIZE / 2 - 200,
@@ -1984,6 +1993,9 @@ function animate() {
     for (const [ox, oz] of [[0, 0], [60, 0], [-60, 0], [0, 60], [0, -60]]) if (biomeAt(x + ox, z + oz) === 'wetlands') marsh += 0.2;
     audioWetland = marsh;
   }
+  fairy.update(dt, {
+    camera, elapsed, player: { x, z }, night: atmo.night, rain: wx.rain, wind: wx.wind, mist: wx.mist, inCave: caveEnclosure > 0.3
+  });
   nightlife.update(dt, {
     camera, elapsed, date: localNow, night: atmo.night, cover: wx.cover, rain: wx.rain, wind: wx.wind,
     altitude: THREE.MathUtils.clamp((currentHeight - 60) / 160, 0, 1)
@@ -2046,6 +2058,13 @@ function animate() {
     journal.record('snowfall:' + winterYear, 'sky', 'Snow', 'Snow coming down, big soft flakes drifting sideways in the wind. Everything has gone quiet: no birds, no wind in the grass, only the hiss of it settling.', x, z);
   }
   ruins.update(dt, { camera, player: { x, z }, date: localNow, atmo, journal, anomalies, torchOn, debugEvent: window.__explorer && window.__explorer.ruinsEvent });
+  if (atmosphere.state.aurora > 0.25 && !caves.inCave) {
+    const nk = localNow.getFullYear() + '-' + (localNow.getMonth() + 1) + '-' + (localNow.getDate() - (localNow.getHours() < 12 ? 1 : 0));
+    if (!journal.has('aurora-first')) {
+      journal.mark('aurora-first');
+      journal.record('aurora:' + nk, 'sky', 'The northern lights', 'Green light in the north, low over the hills at first, then hanging in folds like curtains, with rays running up them into red. It brightened and faded and brightened again for an hour. Utterly silent.', x, z, ['TONIGHT', 'The northern lights', 'Look north']);
+    } else journal.record('aurora:' + nk, 'sky', 'Northern lights again', 'The aurora again tonight, green curtains in the north.', x, z);
+  }
   // Caves: a word about the dark, and the deep chamber in the journal.
   if (caves.inCave) {
     const cave = caves.state.cave;
@@ -2060,6 +2079,19 @@ function animate() {
   waterMat.uniforms.uDaylight.value = daylight;
   oceanMat.uniforms.uTime.value = elapsed;
   oceanMat.uniforms.uDaylight.value = daylight;
+  // Sea sparkle on warm nights, commonest in late summer; foxfire in the
+  // woods on dark nights, most in damp autumn.
+  {
+    const month = localNow.getMonth();
+    const warm = [0, 0, 0, 0, 0.1, 0.25, 0.45, 0.55, 0.4, 0.15, 0, 0][month];
+    const tonight = seaGlowParam !== null ? +seaGlowParam : (nightDraw(localNow, 7) < warm ? 0.6 + 0.4 * nightDraw(localNow, 8) : 0);
+    seaGlow += (tonight * THREE.MathUtils.smoothstep(atmo.night, 0.5, 0.9) - seaGlow) * Math.min(1, dt * 0.3);
+    oceanMat.uniforms.uSeaGlow.value = seaGlow;
+    if (seaGlow > 0.3 && Math.abs(x) < 6000 && coastU(x, z) > -250) journal.record('seaglow:' + localNow.getFullYear(), 'sky', 'The sea on fire', 'Every wave that breaks on the shore lights up blue, a cold electric blue that runs along the line of surf and dies away, and the wet sand sparkles where the water draws back. Something alive in the water, millions of them.', x, z, ['TONIGHT', 'The sea is glowing']);
+    const autumn = [0.2, 0.15, 0.15, 0.2, 0.25, 0.3, 0.35, 0.45, 0.8, 1, 0.9, 0.4][month];
+    woodFloor.foxfire.value = THREE.MathUtils.smoothstep(atmo.night, 0.5, 0.9) * autumn * (0.6 + 0.4 * (wx.wetness || 0)) * 2.2;
+    if (woodFloor.foxfire.value > 0.6 && woodAt(x, z) > 0.5 && woodFloor.logs.some(l => Math.abs(l.x - x) < 25 && Math.abs(l.z - z) < 25)) journal.record('foxfire:' + localNow.getFullYear(), 'wildlife', 'Foxfire', 'An old fallen trunk in the wood is glowing: a cold, faint green light in the rotten wood along its underside, too dim to read by. The fungus in it does that, I think. It does not look like anything alive.', x, z);
+  }
 
   for (const cloud of clouds) {
     cloud.position.x += cloud.userData.drift * dt;
@@ -2174,6 +2206,40 @@ const fallSpray = createFalls(THREE, { scene, falls: rivers.falls });
 if (window.__explorer) Object.assign(window.__explorer, { fallSpray, fallSites });
 // Bloom, light shafts, tone curve and grade (post.js); made last like the rest.
 const post = postOn ? createPost(THREE, renderer, { isMobile }) : null;
+// Fairy rings and wisps (fairy.js).
+const fairy = createFairyRings(THREE, {
+  scene, rings: fairySites, heightAt, isMobile, audio: audioSystem,
+  surfaceAt: (ax, az) => Math.max(heightAt(ax, az), waterSurfaceAt(ax, az)),
+  bogAt: (ax, az) => {
+    const b = biomeAt(ax, az);
+    const wet = waterSurfaceAt(ax, az) > renderedHeight(ax, az) - 0.3 ? 1 : 0;
+    return Math.max(wet * 0.9, b === 'wetlands' ? 0.8 : 0, riverDistanceAt(ax, az) < 60 ? 0.35 : 0, b === 'heath' ? 0.15 : 0);
+  },
+  onTravel(at, nyaw, to, from) {
+    x = at.x; z = at.z; yaw = nyaw; pitch = -0.12; bodyY = heightAt(x, z) + 1.72; vy = 0;
+    moveVX = moveVZ = 0;
+    const first = journal.record('ring-travel', 'strange', 'The fairy road', 'I stepped into ' + from.name + '. The little lights came round me, close, faster and faster, and everything went white and green and humming. When it cleared I was standing beside another ring, somewhere else entirely. Same night. My boots are dry.', at.x, at.z);
+    journal.record('ring-arrive-' + to.id, 'strange', 'Carried to ' + to.name, 'The ring at ' + from.name + ' brought me here, to ' + to.name + '.', at.x, at.z);
+    if (!first) journal.banner('CARRIED TO', to.name, 'By the fairy road');
+    else journal.banner('THE FAIRY ROAD', to.name, 'Carried by the wisps');
+    savePlayerPosition();
+  },
+  onEvent(what, ring) {
+    if (what === 'guide') journal.record('wisp-guide', 'strange', 'A light ahead', 'A pale light hanging low over the ground ahead of me, steady, not a torch. When I walked towards it, it went out, and came on again further off. It wants me to follow.', x, z);
+  }
+});
+if (window.__explorer) Object.assign(window.__explorer, { fairy, woodFloorLogs: woodFloor.logs, foxfire: woodFloor.foxfire });
+// ?aurora=1 (or 1.5 for a storm overhead) shows the northern lights tonight.
+{ const a = new URLSearchParams(location.search).get('aurora'); if (a !== null) atmosphere.setAurora(parseFloat(a)); }
+// A draw (0–1) for each night, noon to noon, the same for everyone.
+function nightDraw(date, salt) {
+  const day = Math.floor((date.getTime() / 3600000 - date.getTimezoneOffset() / 60 - 12) / 24);
+  let h = Math.imul(day ^ 0x2545f491, 0x9e3779b1) ^ Math.imul(salt, 0x85ebca6b);
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12;
+  return (h >>> 0) / 4294967296;
+}
+const seaGlowParam = new URLSearchParams(location.search).get('seaglow');
+let seaGlow = 0;
 const postLight = { sunDir: atmosphere.state.sunDir, sunColour: atmosphere.state.sunColour, shafts: 0, warm: 0 };
 if (window.__explorer) window.__explorer.post = post;
 
