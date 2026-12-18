@@ -561,14 +561,19 @@ export function createCountryside(THREE, o) {
       const pos = [], uv = [], col = [], idx = [];
       const PROFILE = [[-0.5, -0.15], [-0.42, 0.5], [-0.24, 1], [0, 1.08], [0.24, 1], [0.42, 0.5], [0.5, -0.15]];
       const P = PROFILE.length;
-      run.forEach((p, i) => {
+      const n = run.length;
+      const heightOf = i => run[i].h * (n >= 4 && (i === 0 || i === n - 1) ? 0.35 : n >= 4 && (i === 1 || i === n - 2) ? 0.75 : 1);
+      run.forEach((p0, i) => {
+        // Each length of wall slumps down at its ends, as tumbled walls do.
+        const p = { ...p0, h: heightOf(i) };
         const y0 = heightAt(p.x, p.z);
         const w = 0.75 + 0.35 * p.h;
         const bump = (valueNoise(p.s * 0.9 + key, 3.3) - 0.5) * 0.18;
         for (let k = 0; k < P; k++) {
           const [px, py] = PROFILE[k];
           const top = py > 0.9;
-          const hh = py * p.h + (top ? bump : 0);
+          // The foot goes well into the ground, so it never shows a gap on a slope.
+          const hh = py < 0 ? -0.5 : py * p.h + (top ? bump : 0);
           pos.push(p.x + p.nx * px * w, y0 + hh, p.z + p.nz * px * w);
           uv.push(p.s / 1.5, (py < 0 ? 0 : hh + Math.abs(px) * 0.4) / 0.55);
           const shade = 0.85 + 0.15 * hash2(i + key, k) - (py < 0.3 ? 0.18 : 0);
@@ -581,6 +586,14 @@ export function createCountryside(THREE, o) {
           for (let k = 0; k < P - 1; k++) idx.push(a + k, b + k, a + k + 1, a + k + 1, b + k, b + k + 1);
         }
       });
+      // Close both ends, so the wall is never seen as a hollow shell.
+      for (const i of [0, n - 1]) {
+        const p = run[i], c = pos.length / 3;
+        pos.push(p.x, heightAt(p.x, p.z) + 0.3 * heightOf(i), p.z);
+        uv.push(p.s / 1.5 + 0.3, 0.6);
+        col.push(0.8, 0.8, 0.8);
+        for (let k = 0; k < P - 1; k++) idx.push(c, i * P + k, i * P + k + 1);
+      }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
