@@ -310,7 +310,9 @@ export function buildTerritories(env) {
     if (segs) return segs;
     const { S, E } = clock.sun(day);
     const j = (hash(t.id, day) - 0.5) * 0.4;
-    const bold = t.bold ? 1 : 0;
+    // Bold herds come out to graze the open around midday every day; the
+    // others on some days (it varies with the herd and the day).
+    const bold = t.bold || hash(t.id * 3 + 1, day + 7) < 0.4 ? 1 : 0;
     const g = GAITS.deer, tt = p => travelTime(g, p.len) / 3600;
     segs = [];
     let h = (t.W ? S - 1.2 : S - 0.7) + j + bold * 1.6;

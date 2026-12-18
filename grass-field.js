@@ -141,7 +141,11 @@ vec3 gfLocal = vec3(gfC * position.x - gfSn * position.z, position.y, gfSn * pos
 // Wind: a slow travelling gust front plus fast flutter, stronger toward the tip.
 float gfGust = 0.5 + 0.5 * sin(uGrassTime * 0.6 - dot(gfWorld, vec2(0.024, 0.014)));
 float gfFlutter = sin(uGrassTime * 2.3 + gfWorld.x * 0.11 + gfWorld.y * 0.08 + aTuft.w * 6.28);
-float gfBend = position.y * position.y * gfH * (0.12 + gfGust * 0.38 + gfFlutter * 0.08) * (0.4 + 1.8 * uWind);
+// Gust waves: bands of stronger wind running downwind across the field, the
+// grass bowing and showing its paler side as each one passes.
+float gfWavePhase = dot(gfWorld, vec2(0.86, 0.5)) * 0.05 - uGrassTime * 0.4 + gfNoise(gfWorld * 0.011) * 4.0;
+float gfWave = pow(0.5 + 0.5 * sin(gfWavePhase), 6.0) * smoothstep(0.25, 0.65, gfNoise(gfWorld * 0.004 + vec2(uGrassTime * 0.004, 0.0)));
+float gfBend = position.y * position.y * gfH * (0.12 + gfGust * 0.38 + gfWave * 0.8 + gfFlutter * 0.08) * (0.4 + 1.8 * uWind);
 gfLocal.xz += vec2(0.86, 0.5) * gfBend;
 gfLocal.y -= gfBend * gfBend * 0.35;
 vec3 transformed = vec3(gfWorld.x, gfTerrainHeight(gfWorld) - 0.02, gfWorld.y) + gfLocal;
@@ -153,6 +157,7 @@ gfBase = mix(gfBase * vec3(0.86, 1.07, 0.8), gfBase * vec3(1.2, 1.1, 0.78), smoo
 float gfDry = smoothstep(0.55, 0.95, gfRand) * 0.5;
 vec3 gfTip = mix(vec3(1.08, 1.14, 0.86), vec3(1.4, 1.22, 0.74), gfDry);
 vGrassCol = gfBase * mix(vec3(0.42), gfTip, position.y) * (0.9 + 0.2 * gfClump);
+vGrassCol *= 1.0 + gfWave * position.y * (0.12 + 0.4 * uWind) * vec3(1.05, 1.0, 0.85);
 vGrassH = position.y;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vGrassCol;\nvarying float vGrassH;')

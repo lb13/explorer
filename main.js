@@ -9,6 +9,8 @@ import { buildBiomeAssets, updateBiomeWind } from './biome-assets.js';
 import { createAudioSystem } from './audio.js';
 import { createNightlife } from './nightlife.js';
 import { createRuins } from './ruins.js';
+import { planCountryside, createCountryside } from './countryside.js';
+import { createSkylife } from './skylife.js';
 import { createJournal, findPeaks } from './journal.js';
 import { createCaves, TERRAIN_GLSL as CAVE_TERRAIN_GLSL } from './caves.js';
 import { createWeather } from './weather.js';
@@ -291,6 +293,10 @@ function waterSurfaceAt(x, z) {
   if (L && ground < L.level) return L.level;
   const rw = rivers.waterAt(x, z, 2.5);
   if (rw && ground < rw.level) return rw.level;
+  if (pondsLive) {
+    const pn = countryside.pondNear(x, z, 4);
+    if (pn && ground < pn.pond.level) return pn.pond.level;
+  }
   return -Infinity;
 }
 
@@ -428,6 +434,14 @@ const biomeTints = {
   coast: { colour: new THREE.Color(0xb2a47c), amount: 0.82 }, highlands: { colour: new THREE.Color(0x73745d), amount: 0.38 },
   temperate: { colour: new THREE.Color(0x596b45), amount: 0 }
 };
+// The open country (countryside.js): a patchwork of ground, and ponds in the
+// hollows. Planned now (noise only) so the terrain colours can show it.
+const countryside = planCountryside({
+  height: analyticHeight, biomeAt, riverDistanceAt, standsAt, coastX,
+  nearLake: (x, z) => !!landform.nearLake(x, z, 1.3)
+});
+// Ponds join waterSurfaceAt once the world is built (see the end of the file).
+let pondsLive = false;
 const TINT_TAPS = [[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70]];
 const _tintSum = new THREE.Color(), _tintTmp = new THREE.Color();
 const snowColour = new THREE.Color(0xe9eef4), lakeBedColour = new THREE.Color(0x4a4636), lakeShoreColour = new THREE.Color(0x8d8468);
@@ -446,6 +460,7 @@ for (let i = 0; i < pos.count; i++) {
     _tintSum.r += _tintTmp.r * 0.2; _tintSum.g += _tintTmp.g * 0.2; _tintSum.b += _tintTmp.b * 0.2;
   }
   c.copy(_tintSum);
+  countryside.tint(c, gx, gz, h, slope, biome);
   const stand = standsAt(gx, gz);
   if (stand.conifer > 0) c.lerp(needleLitter, stand.conifer * 0.62);
   if (stand.broadleaf > 0) c.lerp(leafLitter, stand.broadleaf * 0.5);
@@ -513,6 +528,7 @@ for (let i = 0; i < pos.count; i++) {
   // Little grass under a closed canopy: litter, bracken and moss instead.
   d *= 1 - 0.93 * THREE.MathUtils.smoothstep(Math.max(gStand.conifer, gStand.broadleaf), 0.1, 0.75);
   d *= 1 - caves.rockiness(gx, gz);
+  d *= countryside.grassFactor(gx, gz);
   for (let k = 0; k < 3; k++) groundData[i * 4 + k] = Math.round(Math.sqrt(Math.min(1, terrainColours[i * 3 + k])) * 255);
   groundData[i * 4 + 3] = Math.round(THREE.MathUtils.clamp(d, 0, 1) * 255);
 }
@@ -821,6 +837,9 @@ float grassFlex = (max(0.0, position.y)) * (0.45 + 1.65 * uWind);
 float grassBreeze = sin(grassWorld.x * 0.035 + grassWorld.z * 0.027 + uGrassTime * 1.15);
 transformed.x += grassBreeze * 0.13 * grassFlex;
 transformed.z += cos(grassWorld.z * 0.031 + uGrassTime * 0.86) * 0.09 * grassFlex;
+// Gust waves running downwind (as in grass-field.js).
+float grassWave = pow(0.5 + 0.5 * sin(dot(grassWorld.xz, vec2(0.86, 0.5)) * 0.05 - uGrassTime * 0.4 + sin(grassWorld.x * 0.011) * sin(grassWorld.z * 0.013) * 4.0), 6.0);
+transformed.xz += vec2(0.86, 0.5) * grassWave * 0.3 * grassFlex;
 #endif`);
   };
 }
@@ -1881,6 +1900,12 @@ function animate() {
   updateKeyLight(atmo.keyDir);
 
   updateChunkVisibility(distanceChunks, camera.position);
+  updateChunkVisibility(fieldsAndFells.chunks, camera.position);
+  fieldsAndFells.update(localNow, camera);
+  skylife.update(dt, {
+    elapsed, player: { x, z }, camera, date: localNow, sunElevation: atmo.sunElevation, weather: wx, audio: audioSystem, journal,
+    hush: shoggoth.hush, inCave: caves.inCave, speed: groundSpeed, grounded: onGround && !(window.__explorer && window.__explorer.flyHeight)
+  });
   updateWildlife(wildlife, elapsed, dt, x, z, heightAt, { viewYaw: yaw, playerSpeed: groundSpeed, date: localNow, seasonDay: seasons.state.day, sunElevation: atmo.sunElevation, audio: audioSystem, journal });
   tracks.update(dt, { player: { x, z }, camera, date: localNow, journal, snowLine: seasons.state.snowLine, wetness: wx.wetness, snowing: wx.snow, grounded: onGround && !caves.inCave && !(window.__explorer && window.__explorer.flyHeight) });
   journal.update(dt, { camera, player: { x, z }, wildlife, anomalies, nightlife, torchOn });
@@ -1958,6 +1983,30 @@ const snowfall = createSnow(THREE, { scene, isMobile });
 atmosphere.attachScene(shoggoth.root);
 atmosphere.attachScene(shoggoth.world);
 if (window.__explorer) window.__explorer.shoggoth = shoggoth;
+// Tors, field walls and hedges, gorse and rushes, ponds (countryside.js): also
+// made last, with their own seeded randomness.
+const fieldsAndFells = createCountryside(THREE, {
+  scene, plan: countryside, heightAt, biomeAt, riverDistanceAt, standsAt, coastX, addCollider, isMobile, seasons,
+  nearLake: (x, z) => !!landform.nearLake(x, z, 1.3),
+  avoid: [...landmarkSites.map(s => ({ x: s.x, z: s.z, r: 40 })), ...caveSites.map(s => ({ x: s.x, z: s.z, r: 35 })), ...ruins.places.map(s => ({ x: s.x, z: s.z, r: 45 }))],
+  waterMaterial: oceanMat,
+  frond: (() => { const m = woodFloor.meshes.find(k => k.material === woodFloor.frondMat); return m && { geometry: m.geometry, material: woodFloor.frondMat }; })(),
+  chunk: group => chunkInstancedMeshes(THREE, group, { cellSize: 700 })
+});
+atmosphere.attachScene(fieldsAndFells.group);
+pondsLive = true;
+if (window.__explorer) window.__explorer.countryside = fieldsAndFells;
+// Buzzards, flocks flushed from the grass, and starlings at dusk (skylife.js).
+const starlingRoosts = landform.lakes.map(L => ({ x: L.x, z: L.z }));
+for (let rz = -5600; rz <= 5600; rz += 400) for (let rx = -5600; rx <= 4400; rx += 400) {
+  if (biomeAt(rx, rz) === 'wetlands' && !starlingRoosts.some(r => Math.hypot(r.x - rx, r.z - rz) < 1500)) starlingRoosts.push({ x: rx, z: rz });
+}
+const skylife = createSkylife(THREE, {
+  scene, heightAt, biomeAt, standsAt, isMobile, tors: fieldsAndFells.tors, roosts: starlingRoosts,
+  isWater: (wx, wz) => waterSurfaceAt(wx, wz) > -Infinity
+});
+atmosphere.attachScene(skylife.group);
+if (window.__explorer) Object.assign(window.__explorer, { skylife, atmosphere });
 
 animate();
 
