@@ -45,6 +45,8 @@ void main() {
   if (r > 1.0) discard;
   float a = (1.0 - r) * (1.0 - r) * vAlpha * 0.32;
   gl_FragColor = vec4(uLight, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
 
 /**

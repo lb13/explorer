@@ -30,6 +30,7 @@ import { createAnomalies } from './anomalies.js';
 import { createShoggoth } from './shoggoth.js';
 import { createSurvival } from './survival.js';
 import { createFalls } from './falls.js';
+import { createPost } from './post.js';
 import { makeRockTexture, addSoilNormals, bakeHorizons } from './ground-textures.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -55,7 +56,9 @@ scene.fog = new THREE.FogExp2(0x6a8a82, 0.0004);
 
 const BASE_FOV = 68;
 const camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.08, 6800);
-const renderer = new THREE.WebGLRenderer({ antialias: !isMobile, powerPreference: 'high-performance' });
+// Post-processing (post.js) draws the scene multisampled itself; ?post=0 turns it off.
+const postOn = new URLSearchParams(location.search).get('post') !== '0';
+const renderer = new THREE.WebGLRenderer({ antialias: !isMobile && !postOn, powerPreference: 'high-performance' });
 const pixelRatioCap = isMobile ? 1.5 : 2;
 renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
 renderer.shadowMap.enabled = !isMobile;
@@ -2066,7 +2069,14 @@ function animate() {
   }
 
   // The map covers the whole screen, so there is nothing to draw behind it.
-  if (!fieldMap.isOpen) renderer.render(scene, camera);
+  if (!fieldMap.isOpen) {
+    if (post && !(window.__explorer && window.__explorer.postOff)) {
+      postLight.shafts = THREE.MathUtils.smoothstep(atmo.sunElevation, -0.02, 0.06) * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 0.35, 0.7))
+        * (1 - wx.cover * 0.85) * (1 - wx.mist) * (1 - caveEnclosure);
+      postLight.warm = THREE.MathUtils.smoothstep(atmo.sunElevation, -0.05, 0.03) * (1 - THREE.MathUtils.smoothstep(atmo.sunElevation, 0.1, 0.3)) * (1 - wx.cover * 0.7);
+      post.render(scene, camera, postLight);
+    } else renderer.render(scene, camera);
+  }
 }
 
 // The Shoggoth (shoggoth.js). Made last, so it takes nothing from the world's
@@ -2129,6 +2139,10 @@ groundRock.value = makeRockTexture(THREE, isMobile ? 256 : 512);
 // Spray at the foot of every waterfall (falls.js).
 const fallSpray = createFalls(THREE, { scene, falls: rivers.falls });
 if (window.__explorer) Object.assign(window.__explorer, { fallSpray, fallSites });
+// Bloom, light shafts, tone curve and grade (post.js); made last like the rest.
+const post = postOn ? createPost(THREE, renderer, { isMobile }) : null;
+const postLight = { sunDir: atmosphere.state.sunDir, sunColour: atmosphere.state.sunColour, shafts: 0, warm: 0 };
+if (window.__explorer) window.__explorer.post = post;
 
 animate();
 
@@ -2137,4 +2151,5 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setPixelRatio(Math.min(devicePixelRatio, pixelRatioCap));
   renderer.setSize(innerWidth, innerHeight);
+  if (post) post.setSize();
 });

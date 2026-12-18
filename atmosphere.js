@@ -149,6 +149,13 @@ function patchFogChunks(THREE) {
   C.fog_fragment = `#ifdef USE_FOG
   float atmoFog = atmoFogAmount(vFogRay);
   vec3 atmoCol = atmoScatter(normalize(vFogRay));
+  // three.js fogs after tone mapping. Drawn into post.js's buffer the colour
+  // is still linear; drawn straight to the screen, take the haze to display
+  // values too so it meets the sky.
+  #ifdef TONE_MAPPING
+  atmoCol = toneMapping(atmoCol);
+  #endif
+  atmoCol = linearToOutputTexel(vec4(atmoCol, 1.0)).rgb;
   gl_FragColor.rgb = mix(gl_FragColor.rgb, atmoCol, atmoFog);
 #endif`;
 }
