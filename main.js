@@ -988,7 +988,33 @@ const environmentAssets = buildEnvironmentAssets(THREE, { scene, heightAt, river
 console.info('Environment asset kit ready', environmentAssets);
 const treeAssets = buildTreeSpecies(THREE, { scene, heightAt, riverDistance: riverDistanceAt, forestDensity, addCollider, isMobile });
 console.info('Tree species ready', { oak: treeAssets.oakTrees, birch: treeAssets.birchTrees });
-const biomeAssets = buildBiomeAssets(THREE, { scene, heightAt, riverDistance: riverDistanceAt, biomeAt, isMobile });
+// Where reedmace can stand: the edges of still and slow fresh water, as
+// [x, z, water level] (biome-assets.js grows stands about them).
+const reedmaceShallows = [];
+for (const L of landform.lakes) {
+  const steps = Math.ceil(2 * Math.PI * L.r / 8);
+  for (let k = 0; k < steps; k++) {
+    const a = k / steps * 2 * Math.PI, r = landform.lakeRadius(L, a);
+    reedmaceShallows.push([L.x + Math.cos(a) * r, L.z + Math.sin(a) * r, L.level]);
+  }
+}
+for (const r of rivers.list) {
+  const S = r.S;
+  for (let i = 0; i < r.N; i += 6) {
+    if (S.rapid[i] > 0.05 || S.speed[i] > 1.4 || Math.max(S.canyon[i * 2], S.canyon[i * 2 + 1]) > 0.2) continue;
+    if (coastU(S.x[i], S.z[i]) > -400) continue;   // brackish near the sea
+    const hw = S.w[i] / 2;
+    for (const sd of [-1, 1]) reedmaceShallows.push([S.x[i] - S.tz[i] * sd * (hw + 0.5), S.z[i] + S.tx[i] * sd * (hw + 0.5), S.level[i]]);
+  }
+}
+for (const p of countryside.ponds) {
+  if (p.bog) continue;
+  for (let k = 0; k < p.r.length; k++) {
+    const a = k / p.r.length * 2 * Math.PI;
+    reedmaceShallows.push([p.x + Math.cos(a) * p.r[k], p.z + Math.sin(a) * p.r[k], p.level]);
+  }
+}
+const biomeAssets = buildBiomeAssets(THREE, { scene, heightAt, riverDistance: riverDistanceAt, biomeAt, isMobile, shallows: reedmaceShallows, groundAt: renderedHeight });
 console.info('Biome vegetation ready', biomeAssets);
 
 // ── Biome-aware wildlife ──────────────────────────────────────────
@@ -1977,7 +2003,7 @@ function animate() {
   updateFoliageWind(elapsed);
   updateSeasons(dt);
   updateGrownWind(elapsed);
-  updateBiomeWind(elapsed, biomeAssets.windMaterials);
+  updateBiomeWind(elapsed, biomeAssets.swayMaterials);
   for (const m of grassMats) if (m.userData.grassShader) m.userData.grassShader.uniforms.uGrassTime.value = elapsed;
 
   if (elapsed - lastPlayerSave > 0.75) {
