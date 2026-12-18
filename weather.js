@@ -60,7 +60,7 @@ function spellType(index) {
 const clamp01 = v => Math.max(0, Math.min(1, v));
 const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 // The summer snowline: above it snow lies all year.
-const SUMMER_LINE = 262;
+const SUMMER_LINE = 335;
 
 /**
  * @param {object} [o]

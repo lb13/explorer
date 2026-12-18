@@ -84,6 +84,13 @@ export function findPeaks(height, worldHalf, max = PEAK_NAMES.length) {
   });
 }
 
+const FALLS_NAMES = ['High Force', 'Spout Linn', 'White Mare Force', 'Grey Mare\'s Tail', 'Cauldron Linn', 'Ladder Force', 'Hollin Spout'];
+const FALLS_NOTES = [
+  'The beck goes over in a run of ledges, each with its pool, white water all the way down. You feel it in your chest before you see it.',
+  'Water falling step by step down the rock, pool to pool. The spray drifts across and wets everything; moss and fern grow thick in it.',
+  'A stair of falls. Each pool below a ledge is dark and deep and turning, and the noise fills the whole gill.',
+  'The stream throws itself down the hillside. Standing at the foot, the air is cold and wet and loud.'
+];
 function hash(i) { let s = (i * 2654435761) >>> 0; s ^= s >>> 15; s = Math.imul(s, 2246822519) >>> 0; s ^= s >>> 13; return s >>> 0; }
 const pick = (list, i) => list[hash(i) % list.length];
 
@@ -111,6 +118,8 @@ export function createJournal(THREE, o) {
     places.push({ id: 'peak' + i, kind: 'peak', name: PEAK_NAMES[i], x: p.x, z: p.z, h: p.h, reach: 55, note: pick(PEAK_NOTES, i) }));
   // Ruins of the people who lived here (ruins.js).
   for (const r of o.ruins || []) places.push({ reach: 40, ...r, kind: 'ruin' });
+  // Waterfalls: each run of falls with more than 20 m of drop in all.
+  (o.falls || []).forEach((f, i) => places.push({ id: 'falls' + i, kind: 'falls', name: FALLS_NAMES[i % FALLS_NAMES.length], x: f.x, z: f.z, h: f.drop, reach: 70, note: pick(FALLS_NOTES, i) }));
 
   // ── Saved state ──────────────────────────────────────────────────
   let state = { found: {}, entries: [], seen: {} };
@@ -167,9 +176,9 @@ export function createJournal(THREE, o) {
   }
   function render() {
     const nFound = places.filter(p => state.found[p.id]).length;
-    const kinds = ['lake', 'peak', 'cave', 'landmark', 'ruin'].map(k => {
+    const kinds = ['lake', 'falls', 'peak', 'cave', 'landmark', 'ruin'].map(k => {
       const all = places.filter(p => p.kind === k), f = all.filter(p => state.found[p.id]).length;
-      return all.length ? `${f}/${all.length} ${k === 'landmark' ? 'stones' : k + 's'}` : '';
+      return all.length ? `${f}/${all.length} ${k === 'landmark' ? 'stones' : k === 'falls' ? 'falls' : k + 's'}` : '';
     }).filter(Boolean);
     const finds = o.findCount ? ` · ${Object.keys(state.seen).filter(k => k.startsWith('find:')).length}/${o.findCount} finds` : '';
     sum.textContent = `Places found ${nFound} of ${places.length} · ${kinds.join(' · ')}${finds}`;
@@ -225,7 +234,7 @@ export function createJournal(THREE, o) {
         if (reached) {
           state.found[p.id] = Date.now();
           add('place', p.name, p.note, p.x, p.z);
-          showBanner('DISCOVERED', p.name, { lake: 'Lake', peak: `Summit · ${Math.round(p.h)} m`, cave: 'Cave', landmark: 'Standing stones', ruin: p.sub || 'Ruin' }[p.kind]);
+          showBanner('DISCOVERED', p.name, { lake: 'Lake', falls: `Waterfall · ${Math.round(p.h)} m`, peak: `Summit · ${Math.round(p.h)} m`, cave: 'Cave', landmark: 'Standing stones', ruin: p.sub || 'Ruin' }[p.kind]);
         }
       }
     }

@@ -29,6 +29,7 @@ import { makeWaterNormalTexture, createRiverWater, createStillWater } from './wa
 import { createAnomalies } from './anomalies.js';
 import { createShoggoth } from './shoggoth.js';
 import { createSurvival } from './survival.js';
+import { createFalls } from './falls.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
 const isMobile = matchMedia('(pointer: coarse)').matches || (hasTouch && !matchMedia('(pointer: fine)').matches);
@@ -465,7 +466,7 @@ for (let i = 0; i < pos.count; i++) {
   if (stand.broadleaf > 0) c.lerp(leafLitter, stand.broadleaf * 0.5);
   c.lerp(rockLand, Math.max(THREE.MathUtils.smoothstep(slope, 0.28, 0.82) * 0.62, THREE.MathUtils.smoothstep(h, 140, 230) * 0.6));
   // Snow on the high peaks, except where it is too steep to lie.
-  const snowLine = 245 + 22 * Math.sin(gx * 0.0041) * Math.cos(gz * 0.0053) + 10 * Math.sin(gx * 0.023 + gz * 0.019);
+  const snowLine = 400 + 22 * Math.sin(gx * 0.0041) * Math.cos(gz * 0.0053) + 10 * Math.sin(gx * 0.023 + gz * 0.019);
   const snow = THREE.MathUtils.smoothstep(h, snowLine, snowLine + 28) * (1 - THREE.MathUtils.smoothstep(slope, 0.42, 0.72));
   if (snow > 0) c.lerp(snowColour, snow * 0.92);
   // Lake beds and their sandy margins.
@@ -1460,8 +1461,18 @@ if (hasTouch && isMobile) document.getElementById('hint').textContent = 'Stick t
 actTouch.addEventListener('click', e => { e.preventDefault(); survival.interact(); });
 document.getElementById('mapToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (survival.bagOpen) survival.closeBag(); journal.close(); fieldMap.toggle(); });
 document.getElementById('bagToggle').addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); if (fieldMap.isOpen) fieldMap.close(); journal.close(); survival.toggleBag(); });
+// Waterfalls (rivers.js): each run of falls with 20 m or more of drop in all
+// is a named place, found at its biggest single fall.
+const fallSites = [];
+for (const f of rivers.falls) {
+  if (f.reach.drop < 20) continue;
+  const site = fallSites.find(s => s.river === f.river && s.a === f.reach.a);
+  if (!site) fallSites.push({ river: f.river, a: f.reach.a, x: f.x, z: f.z, drop: f.reach.drop, big: f.drop });
+  else if (f.drop > site.big) Object.assign(site, { x: f.x, z: f.z, big: f.drop });
+}
 // Field journal: named places, wildlife, the sky and the unexplained.
 journal = createJournal(THREE, {
+  falls: fallSites,
   height: analyticHeight, lakes: landform.lakes, lakeRadius: landform.lakeRadius,
   landmarks: landmarkSites, caves: caveSites, worldHalf: SIZE / 2 - 200,
   peaks: summits, ruins: ruins.places, findCount: ruins.findCount,
@@ -1753,6 +1764,7 @@ function animate() {
   const underCover = caves.inCave ? 1 - THREE.MathUtils.smoothstep(caves.state.s, 0.5, 3) : 1;
   rain.update(elapsed, camera, wx.liquid * underCover, wx.wind, _rainLight);
   snowfall.update(elapsed, camera, wx.snow * underCover, wx.wind, _rainLight, innerHeight);
+  if (fallSpray) fallSpray.update(elapsed, camera, wx.wind, _rainLight, innerHeight);
 
   // Movement
   const panelOpen = uiOpen();
@@ -1898,7 +1910,7 @@ function animate() {
     dt, daylight,
     dawn: atmo.phaseName === 'DAWN' || atmo.phaseName === 'FIRST LIGHT' ? 1
       : atmo.phaseName === 'MORNING' ? THREE.MathUtils.clamp(1 - (atmo.sunElevation - 0.14) / 0.25, 0, 1) : 0,
-    river: riverProximity, rapids: rapidsNear, coast: coastProximity, trees: audioTrees,
+    river: riverProximity, rapids: Math.max(rapidsNear, fallSpray ? fallSpray.roarAt(x, z) : 0), coast: coastProximity, trees: audioTrees,
     altitude: THREE.MathUtils.clamp((currentHeight + 5) / 220, 0, 1),
     rain: wx.liquid, wind: wx.wind, fire: survivalState.fireSound,
     lake: audioLake, wetland: audioWetland, cave: caveEnclosure, hush: Math.max(shoggoth.hush, wx.snow * 0.8),
@@ -2044,6 +2056,9 @@ const skylife = createSkylife(THREE, {
 });
 atmosphere.attachScene(skylife.group);
 if (window.__explorer) Object.assign(window.__explorer, { skylife, atmosphere });
+// Spray at the foot of every waterfall (falls.js).
+const fallSpray = createFalls(THREE, { scene, falls: rivers.falls });
+if (window.__explorer) Object.assign(window.__explorer, { fallSpray, fallSites });
 
 animate();
 
