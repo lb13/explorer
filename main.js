@@ -31,6 +31,7 @@ import { createShoggoth } from './shoggoth.js';
 import { createSurvival } from './survival.js';
 import { createFalls } from './falls.js';
 import { createPost } from './post.js';
+import { loadErosion } from './erosion.js';
 import { makeRockTexture, addSoilNormals, bakeHorizons } from './ground-textures.js';
 
 const hasTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
@@ -320,12 +321,17 @@ const SEG = isMobile ? 540 : 900;
 // ground so feet, plants and rocks sit on the visible surface.
 // Rivers (rivers.js): the main river's course is fixed first, so the land can
 // open a valley for it; the rest (meanders, levels, banks) once the land exists.
+// The land as rain has worn it (erosion.js): baked offline, fetched with
+// this deploy's stamp. (tools/bake-erosion.mjs builds the land the same way.)
+const erosionData = await loadErosion(new URL('./terrain-erosion.bin' + new URL(import.meta.url).search, import.meta.url));
 const riverCourses = createRivers();
 const mainBase = riverCourses.base[0];
 const landform = createLandform({
   riverDistanceAt: (x, z) => { let m = 1e9; for (const p of mainBase) m = Math.min(m, Math.hypot(x - p[0], z - p[1])); return m; },
-  valleyDistanceAt: riverCourses.valleyDistance, allValleysDistanceAt: riverCourses.valleyDistanceAll
+  valleyDistanceAt: riverCourses.valleyDistance, allValleysDistanceAt: riverCourses.valleyDistanceAll,
+  erosion: erosionData
 });
+if (!landform.eroded) console.warn('Terrain erosion not applied');
 const rivers = riverCourses.finish({
   height: (x, z) => landform.analyticHeight(x, z), biomeAt: (x, z) => landform.biomeAt(x, z),
   lakeAt: (x, z) => landform.lakeAt(x, z), lakes: landform.lakes, seaLevel: -5.34

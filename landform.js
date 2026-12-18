@@ -16,6 +16,8 @@
 //     estuary where the main river meets the sea
 //   • regions that follow the ground: wet valley bottoms, heath on the uplands,
 //     pinewoods on the mountain flanks
+//   • then rain wears it (erosion.js, baked offline): gullies down the
+//     slopes, sediment spread in the hollows and along the valley floors
 //
 // Everything is deterministic (no Math.random), so the world is the same on
 // every visit and every device.
@@ -54,7 +56,7 @@ function makeNoise(seed) {
  * @param {(x:number,z:number)=>number} [o.valleyDistanceAt]  how far outside the main river's valley (mountains part for it)
  * @param {(x:number,z:number)=>number} [o.allValleysDistanceAt]  the same for every river (the hills are worn down along them)
  */
-export function createLandform({ riverDistanceAt, valleyDistanceAt = riverDistanceAt, allValleysDistanceAt = valleyDistanceAt }) {
+export function createLandform({ riverDistanceAt, valleyDistanceAt = riverDistanceAt, allValleysDistanceAt = valleyDistanceAt, erosion = null }) {
   const nWarpA = makeNoise(0x1a2b), nWarpB = makeNoise(0x2b3c);
   const nRidge = makeNoise(0x3c4d), nHill = makeNoise(0x4d5e), nRough = makeNoise(0x5e6f);
   const nDetail = makeNoise(0x6f70), nRegion = makeNoise(0x7081), nWet = makeNoise(0x8192), nPine = makeNoise(0x92a3);
@@ -246,8 +248,8 @@ export function createLandform({ riverDistanceAt, valleyDistanceAt = riverDistan
     for (let f = 0; f < NF; f++) F[f] = packed[k00 + f] * w00 + packed[k10 + f] * w10 + packed[k01 + f] * w01 + packed[k11 + f] * w11;
   }
 
-  // ── Height before lakes ───────────────────────────────────────────
-  function baseHeight(x, z) {
+  // ── Height before erosion and lakes ───────────────────────────────
+  function rawHeight(x, z) {
     const u = coastU(x, z);
     readFields(x, z);
     const rough = F[0], foot = F[1], k = F[2], up = F[3], vall = F[4], m = F[5], reg = F[6];
@@ -290,6 +292,27 @@ export function createLandform({ riverDistanceAt, valleyDistanceAt = riverDistan
     }
     return h;
   }
+
+  // ── Erosion ───────────────────────────────────────────────────────
+  // What rain has done to the land (erosion.js, baked offline by
+  // tools/bake-erosion.mjs): gullies cut down the slopes, sediment laid in
+  // the hollows and along the valley floors, as a change in height on a
+  // 12.5 m grid added to the full-detail shape. Used only if the file was
+  // baked from this same land.
+  let ero = null;
+  if (erosion) {
+    const bad = erosion.checks.filter(([x, z, h]) => !(Math.abs(rawHeight(x, z) - h) < 0.05)).length;
+    if (bad === 0) ero = erosion;
+    else console.warn('terrain-erosion.bin was baked from a different landform (' + bad + ' of ' + erosion.checks.length + ' samples differ): erosion left out. Run tools/bake-erosion.mjs.');
+  }
+  function erosionAt(x, z) {
+    if (!ero) return 0;
+    const fx = (x - ero.x0) / ero.step, fz = (z - ero.x0) / ero.step, EN = ero.N, d = ero.delta;
+    if (!(fx >= 0 && fz >= 0 && fx < EN - 1 && fz < EN - 1)) return 0;
+    const i = fx | 0, j = fz | 0, u = fx - i, v = fz - j, k = j * EN + i;
+    return (d[k] * (1 - u) + d[k + 1] * u) * (1 - v) + (d[k + EN] * (1 - u) + d[k + EN + 1] * u) * v;
+  }
+  function baseHeight(x, z) { return rawHeight(x, z) + erosionAt(x, z); }
 
   // ── Lakes ─────────────────────────────────────────────────────────
   // Each lake gets a water level from the land around it; the basin is
@@ -363,5 +386,5 @@ export function createLandform({ riverDistanceAt, valleyDistanceAt = riverDistan
     return 'temperate';
   }
 
-  return { analyticHeight, baseHeight, biomeAt, mountainMask, wetness, pineField, lakes, lakeAt, nearLake, lakeRadius, smooth, coastU, coastX, headland, valleys, upland, seaLevel: SEA };
+  return { analyticHeight, baseHeight, rawHeight, erosionAt, eroded: !!ero, biomeAt, mountainMask, wetness, pineField, lakes, lakeAt, nearLake, lakeRadius, smooth, coastU, coastX, headland, valleys, upland, seaLevel: SEA };
 }
