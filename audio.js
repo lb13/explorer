@@ -510,6 +510,69 @@ export function createAudioSystem() {
         o.connect(bp); bp.connect(g); g.connect(dest);
         o.start(t); o.stop(t + dur + 0.03);
       }
+    },
+    // A buzzard's mewing "pee-yaa", high and drawn out, falling at the end.
+    buzzard(dest, k) {
+      let t = ctx.currentTime + 0.1;
+      const n = 1 + Math.floor(rand() * 2);
+      for (let i = 0; i < n; i++) {
+        const dur = range(0.8, 1.2), f = range(1500, 1800);
+        const o = ctx.createOscillator(); o.type = 'triangle';
+        o.frequency.setValueAtTime(f * 0.92, t);
+        o.frequency.linearRampToValueAtTime(f, t + dur * 0.2);
+        o.frequency.exponentialRampToValueAtTime(f * 0.62, t + dur);
+        const vib = ctx.createOscillator(); vib.frequency.value = 22;
+        const vg = ctx.createGain(); vg.gain.value = f * 0.025;
+        vib.connect(vg); vg.connect(o.frequency);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.07 * k, t + 0.08);
+        g.gain.setValueAtTime(0.07 * k, t + dur * 0.6);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g); g.connect(dest);
+        o.start(t); o.stop(t + dur + 0.05); vib.start(t); vib.stop(t + dur + 0.05);
+        t += dur + range(0.6, 1.5);
+      }
+    },
+    // Small birds bursting out of the grass: a whirr of wings and thin calls.
+    flush(dest, k) {
+      const t0 = ctx.currentTime + 0.02;
+      const len = Math.floor(ctx.sampleRate * 0.9);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const tt = i / ctx.sampleRate;
+        d[i] = (rand() * 2 - 1) * Math.exp(-tt * 4) * (0.6 + 0.4 * Math.sin(tt * 2 * Math.PI * 23));
+      }
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.7;
+      const g = ctx.createGain(); g.gain.value = 0.22 * k;
+      src.connect(bp); bp.connect(g); g.connect(dest); src.start(t0);
+      const n = 3 + Math.floor(rand() * 5);
+      for (let i = 0; i < n; i++) {
+        const t = t0 + rand() * 1.4, f = range(4800, 6400), dur = range(0.05, 0.09);
+        const o = ctx.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 1.15, t + dur);
+        const cg = ctx.createGain();
+        cg.gain.setValueAtTime(0.0001, t);
+        cg.gain.exponentialRampToValueAtTime(0.035 * k, t + 0.01);
+        cg.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(cg); cg.connect(dest); o.start(t); o.stop(t + dur + 0.02);
+      }
+    },
+    // Thousands of starlings turning together: a soft rushing roar of wings.
+    murmur(dest, k) {
+      const t = ctx.currentTime + 0.05, dur = 2.6;
+      const len = Math.floor(ctx.sampleRate * dur);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) { last = (last + 0.25 * (rand() * 2 - 1)) / 1.25; d[i] = last * 2.5; }
+      const src = ctx.createBufferSource(); src.buffer = buf;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3 * k, t + 0.9);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(lp); lp.connect(g); g.connect(dest); src.start(t); src.stop(t + dur);
     }
   };
   function call(name, distance01, pan) {

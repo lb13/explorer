@@ -501,7 +501,7 @@ export function createShoggoth(THREE, o) {
   const _p = {}, _fwdPose = {};
   const _hip = new THREE.Vector3(), _knee = new THREE.Vector3(), _dir = new THREE.Vector3(), _pole = new THREE.Vector3();
   const _perp = new THREE.Vector3(), _tmp = new THREE.Vector3(), _q = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0);
-  const _m = new THREE.Matrix4(), _frustum = new THREE.Frustum(), _bodyTop = new THREE.Vector3();
+  const _bodyTop = new THREE.Vector3();
   let gaitPhase = 0, lastStepSlot = 0, lastS = null, lastPlanDay = null, lastMs = null;
   let stepTurn = 0;
   const shake = { pitch: 0, yaw: 0, y: 0 };
@@ -725,17 +725,22 @@ export function createShoggoth(THREE, o) {
     // ── Seen? ──
     if (env.journal && !env.inCave) {
       _bodyTop.set(x, root.position.y + 40, z);
-      _m.multiplyMatrices(env.camera.projectionMatrix, env.camera.matrixWorldInverse);
-      _frustum.setFromProjectionMatrix(_m);
-      const light = Math.max(env.daylight, 0.25 + 0.75 * (env.moon || 0) * env.night * 0.6, 1 - env.night * 0.85);
-      const reach = 600 + 5200 * Math.min(1, light);
+      // Seen only if you are looking its way, it is big enough on screen to
+      // make out, and there is light (and clear enough air) to see it by.
+      const light = Math.max(env.daylight, 0.2 + 0.5 * (env.moon || 0) * env.night, 1 - env.night * 0.85);
+      let reach = 450 + 2750 * Math.min(1, light);
+      if (env.fog) reach = Math.min(reach, 1.6 / env.fog);
+      const size = (200 / Math.max(1, dist)) / (2 * Math.tan(env.camera.fov * Math.PI / 360)) * (env.viewHeight || 800);
       let seen = false;
-      if (dist < reach && _frustum.containsPoint(_bodyTop)) {
-        seen = lineOfSight(cam.x, cam.y, cam.z, _bodyTop.x, _bodyTop.y, _bodyTop.z)
-          || lineOfSight(cam.x, cam.y, cam.z, x, root.position.y + 100, z);
+      if (dist < reach && size > 45) {
+        _tmp.set(x, root.position.y, z).project(env.camera);
+        if (_tmp.z < 1 && Math.abs(_tmp.x) < 0.6 && Math.abs(_tmp.y) < 0.75) {
+          seen = lineOfSight(cam.x, cam.y, cam.z, _bodyTop.x, _bodyTop.y, _bodyTop.z)
+            && lineOfSight(cam.x, cam.y, cam.z, x, root.position.y, z);
+        }
       }
       seenTime = seen ? seenTime + dt : Math.max(0, seenTime - dt * 0.2);
-      if (seenTime > 1.5) {
+      if (seenTime > 2.5) {
         const J = env.journal;
         if (pose.mode === 'lying' || pose.rise < 0.5) {
           // Asleep it is only a dark hill, unless you are close enough to see it breathe.

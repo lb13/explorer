@@ -67,6 +67,32 @@ float cloudDensity(vec3 dir, float h, out vec2 cp, out float n, out float thr) {
 }
 `;
 
+// Shadows of the cloud deck on the land: the deck is taken as a layer 1500 m
+// up, fixed to the world and drifting with the wind (the same noise and
+// offset as the clouds in the sky). Sunlit gaps and shadows sweep the hills.
+const CLOUD_SHADOW_GLSL = /* glsl */`
+uniform float uCloudShadow;
+uniform float uCloudCover;
+uniform vec2 uCloudOffset;
+float shHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float shNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(shHash(i), shHash(i + vec2(1.0, 0.0)), u.x), mix(shHash(i + vec2(0.0, 1.0)), shHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float atmoCloudShade(vec3 p) {
+  if (uCloudShadow < 0.001) return 1.0;
+  vec2 q = p.xz + uSunDir.xz / max(uSunDir.y, 0.2) * (1500.0 - p.y);
+  vec2 cp = q / 1500.0 * 1.1 + uCloudOffset;
+  float n = 0.5 * shNoise(cp);
+  cp = cp * 2.07 + vec2(17.1, 9.3); n += 0.25 * shNoise(cp);
+  cp = cp * 2.07 + vec2(17.1, 9.3); n += 0.125 * shNoise(cp);
+  cp = cp * 2.07 + vec2(17.1, 9.3); n += 0.0625 * shNoise(cp);
+  float thr = mix(0.74, 0.2, uCloudCover);
+  return 1.0 - uCloudShadow * smoothstep(thr - 0.02, thr + 0.12, n);
+}
+`;
+
 function patchFogChunks(THREE) {
   const C = THREE.ShaderChunk;
   if (C.fog_fragment.includes('atmoScatter')) return;
@@ -75,7 +101,11 @@ function patchFogChunks(THREE) {
   C.fog_pars_vertex = `uniform float uWind;\n#ifdef USE_FOG\n  varying vec3 vFogRay;\n#endif`;
   // World-space offset from camera: transpose(mat3(viewMatrix)) * viewPos.
   C.fog_vertex = `#ifdef USE_FOG\n  vFogRay = (vec4(mvPosition.xyz, 0.0) * viewMatrix).xyz;\n#endif`;
-  C.fog_pars_fragment = `#ifdef USE_FOG\n  varying vec3 vFogRay;\n${ATMOSPHERE_GLSL}\n#endif`;
+  C.fog_pars_fragment = `#ifdef USE_FOG\n  varying vec3 vFogRay;\n${ATMOSPHERE_GLSL}\n${CLOUD_SHADOW_GLSL}\n#endif`;
+  // Cloud shadows: dim the sun (the key light) under the clouds. Materials
+  // without the atmosphere attached have uCloudShadow = 0 and are untouched.
+  C.lights_fragment_begin = C.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );',
+    'getDirectionalLightInfo( directionalLight, directLight );\n\t\t#ifdef USE_FOG\n\t\tdirectLight.color *= atmoCloudShade(cameraPosition + vFogRay);\n\t\t#endif');
   C.fog_fragment = `#ifdef USE_FOG
   float atmoFog = atmoFogAmount(vFogRay);
   vec3 atmoCol = atmoScatter(normalize(vFogRay));
@@ -144,7 +174,8 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     uCloudOffset: { value: new THREE.Vector2() },
     uCloudLit: { value: new THREE.Color() },
     uCloudShade: { value: new THREE.Color() },
-    uSkyHaze: { value: 0 }
+    uSkyHaze: { value: 0 },
+    uCloudShadow: { value: 0 }
   };
 
   // ── Colour script, keyed on sin(solar elevation) ──
@@ -426,6 +457,9 @@ export function createAtmosphere(THREE, { scene, isMobile, latitude = 47 }) {
     const cover = w.cover;
     const heavy = smooth(0.45, 1.0, cover);
     uniforms.uCloudCover.value = cover;
+    // Broken cloud casts shadows; a clear sky has none to cast, and under full
+    // overcast everything is already in shade.
+    uniforms.uCloudShadow.value = 0.72 * smooth(0.06, 0.28, cover) * (1 - smooth(0.72, 0.95, cover)) * smooth(0.02, 0.15, e);
     uniforms.uWind.value = w.wind;
     uniforms.uWetness.value = w.wetness;
     // Clouds drift downwind (from the west) faster in strong wind.
