@@ -83,3 +83,78 @@ export function createRain(THREE, { scene, isMobile }) {
 
   return { update, mesh: lines };
 }
+
+// Snow: soft round flakes in the same kind of camera-wrapped box, falling
+// slowly, drifting downwind and fluttering. One draw call.
+export function createSnow(THREE, { scene, isMobile }) {
+  const COUNT = isMobile ? 3000 : 8000;
+  const BOX = new THREE.Vector3(40, 22, 40);
+  let s = 0x5a0f1a4e;
+  const rand = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const pos = new Float32Array(COUNT * 3), seed = new Float32Array(COUNT * 3);
+  for (let i = 0; i < COUNT; i++) {
+    pos.set([rand(), rand(), rand()], i * 3);
+    seed.set([rand(), rand(), rand()], i * 3);   // keep, speed/size, flutter phase
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 3));
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false,
+    uniforms: {
+      uTime: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: BOX },
+      uSnow: { value: 0 }, uDrift: { value: new THREE.Vector2(0.5, 0.2) },
+      uColour: { value: new THREE.Color(1, 1, 1) }, uScale: { value: 500 }
+    },
+    vertexShader: /* glsl */`
+      attribute vec3 aSeed;
+      uniform float uTime, uSnow, uScale;
+      uniform vec3 uCam, uBox;
+      uniform vec2 uDrift;
+      varying float vAlpha;
+      void main() {
+        float speed = 0.8 + aSeed.y * 0.8;
+        float ph = aSeed.z * 6.2831;
+        vec3 p = position * uBox + vec3(uDrift.x, -speed, uDrift.y) * uTime;
+        // Flutter: each flake wanders on its own small loop.
+        p.x += 0.35 * sin(uTime * (0.9 + aSeed.z) + ph);
+        p.z += 0.35 * cos(uTime * (0.7 + aSeed.y) + ph * 1.3);
+        vec3 rel = mod(p - uCam + 0.5 * uBox, uBox) - 0.5 * uBox;
+        float keep = step(aSeed.x, uSnow);
+        float d = length(rel);
+        vAlpha = keep * smoothstep(0.3, 1.2, d) * (1.0 - smoothstep(13.0, 19.0, d));
+        vec4 mv = viewMatrix * vec4(uCam + rel, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(uScale * (0.05 + 0.07 * aSeed.y) / max(0.1, -mv.z), 1.5, 22.0);
+        if (keep < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      }`,
+    fragmentShader: /* glsl */`
+      uniform vec3 uColour;
+      varying float vAlpha;
+      void main() {
+        vec2 q = gl_PointCoord - 0.5;
+        float a = smoothstep(0.5, 0.15, length(q));
+        gl_FragColor = vec4(uColour, vAlpha * a * 0.85);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const points = new THREE.Points(geo, material);
+  points.frustumCulled = false;
+  points.renderOrder = 5;
+  points.visible = false;
+  scene.add(points);
+
+  function update(time, camera, snow, wind, lightColour, viewHeight) {
+    points.visible = snow > 0.01;
+    if (!points.visible) return;
+    const u = material.uniforms;
+    u.uTime.value = time;
+    u.uCam.value.copy(camera.position);
+    u.uSnow.value = Math.min(1, snow * 1.2);
+    u.uDrift.value.set(0.3 + 3.2 * wind, 0.15 + 1.2 * wind);
+    u.uColour.value.copy(lightColour).multiplyScalar(2.6);
+    u.uScale.value = viewHeight / (2 * Math.tan(camera.fov * Math.PI / 360));
+  }
+  return { update, mesh: points };
+}

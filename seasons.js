@@ -116,7 +116,9 @@ export function createSeasons(THREE, o = {}) {
     uAutumn: { value: 0 }, uLeafFall: { value: 0 }, uSpring: { value: 0 },
     uDry: { value: 0 }, uWinter: { value: 0 }, uSnowLine: { value: 262 }
   };
-  const state = { day: 0, autumn: 0, leafFall: 0, spring: 0, dry: 0, winter: 0, snowLine: 262, name: '' };
+  const state = { day: 0, autumn: 0, leafFall: 0, spring: 0, dry: 0, winter: 0, snowLine: 262, baseSnowLine: 262, name: '' };
+  // Fresh snow from the weather can bring the line lower for a while.
+  let freshLine = Infinity;
   let override = null;
   function setOverride(s) {
     const m = /^(\d{1,2})-(\d{1,2})$/.exec(s || '');
@@ -131,8 +133,14 @@ export function createSeasons(THREE, o = {}) {
       state[k] = sample(TRACKS[k], d);
       uniforms['u' + k[0].toUpperCase() + k.slice(1)].value = state[k];
     }
+    state.baseSnowLine = state.snowLine;
+    setFreshSnow(freshLine);
     state.name = d < 59 || d >= 335 ? 'winter' : d < 152 ? 'spring' : d < 244 ? 'summer' : 'autumn';
     return state;
+  }
+  function setFreshSnow(line) {
+    freshLine = line;
+    state.snowLine = uniforms.uSnowLine.value = Math.min(state.baseSnowLine, line);
   }
   update();
 
@@ -254,5 +262,5 @@ ${kind === 'leafCards' ? 'varying float vSeaCard;' : ''}`);
     return material;
   }
 
-  return { uniforms, state, update, apply, setOverride };
+  return { uniforms, state, update, apply, setOverride, setFreshSnow };
 }
