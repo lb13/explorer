@@ -48,7 +48,8 @@ The direction is naturalistic scale and atmosphere inspired by classic open-worl
 
 | File | Purpose |
 | --- | --- |
-| `index.html` | World generation (terrain mesh, coast, lakes, vegetation placement), player, HUD, main loop |
+| `index.html` | The page, HUD and a small loader: it loads every game file stamped with this deploy's time (so a browser never mixes cached files from two deploys), and if the page itself is a stale cached copy it fetches the new one first. A new `.js` file must be added to its `MODULES` list |
+| `main.js` | World generation (terrain mesh, coast, lakes, vegetation placement), player, HUD, main loop |
 | `rivers.js` | River courses (baked least-cost routes), meanders, water levels, rapids, bank types, carving the land, and fast nearest-river queries |
 | `water.js` | Water rendering: shared wave texture and lighting, flowing river ribbons, lake and sea surfaces with depth from the ground below |
 | `landform.js` | The land's shape: mountains, hills, lakes and regions (biomes), from seeded gradient noise |
