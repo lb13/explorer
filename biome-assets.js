@@ -32,7 +32,14 @@ transformed.z += cos(biomeWorld.z * 0.023 + uBiomeWind * 0.78) * ${(strength * 0
 }
 
 function tuftGeometry(THREE, blades, height, width, lean = 0.18) {
-  const positions = [], indices = [];
+  const { positions, indices } = tuftArrays(blades, height, width, lean);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions,3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+function tuftArrays(blades, height, width, lean, positions = [], indices = []) {
   for (let i = 0; i < blades; i++) {
     const a = i / blades * Math.PI * 2;
     const dx = Math.cos(a), dz = Math.sin(a), sx = -dz, sz = dx;
@@ -47,6 +54,25 @@ function tuftGeometry(THREE, blades, height, width, lean = 0.18) {
     );
     indices.push(n,n+1,n+2,n+1,n+3,n+2);
   }
+  return { positions, indices };
+}
+
+// Reedmace (bulrush): a stiff stem as thin as a pencil, carrying the brown
+// seed head with a bare spike above it, among a few long strap leaves.
+// Built in a unit-tall frame (y −0.5…0.5) that instances stretch to the
+// plant's height; the head (below) shares the frame, so both sway together.
+function reedmaceGeometry(THREE) {
+  const positions = [], indices = [];
+  const sides = 4, r0 = 0.007, r1 = 0.0035;
+  for (let i = 0; i < sides; i++) {
+    const a0 = i / sides * Math.PI * 2, a1 = (i + 1) / sides * Math.PI * 2, n = positions.length / 3;
+    positions.push(Math.cos(a0)*r0,-0.5,Math.sin(a0)*r0, Math.cos(a1)*r0,-0.5,Math.sin(a1)*r0,
+      Math.cos(a0)*r1,0.5,Math.sin(a0)*r1, Math.cos(a1)*r1,0.5,Math.sin(a1)*r1);
+    indices.push(n,n+2,n+1,n+1,n+2,n+3);
+  }
+  const n0 = positions.length / 3;
+  tuftArrays(5, 0.85, 0.028, 0.16, positions, indices);
+  for (let k = n0 * 3 + 1; k < positions.length; k += 3) positions[k] -= 0.5;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions,3));
   g.setIndex(indices);
@@ -54,13 +80,13 @@ function tuftGeometry(THREE, blades, height, width, lean = 0.18) {
   return g;
 }
 
-export function buildBiomeAssets(THREE, { scene, heightAt, riverDistance, biomeAt, isMobile }) {
+export function buildBiomeAssets(THREE, { scene, heightAt, riverDistance, biomeAt, isMobile, shallows = [], groundAt = heightAt }) {
   const random = rng(0x6b10b3 ^ 0x51a7c0de);
   const mobile = !!isMobile;
   const counts = {
     // Same plants on every device; phones only draw them less far.
     reeds: 1250,
-    cattails: 380,
+    cattails: 2400,
     heather: 2700,
     heatherBloom: 3000,
     alpine: 2100,
@@ -68,7 +94,7 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverDistance, biomeA
     dune: 1200
   };
   const reedMat = new THREE.MeshStandardMaterial({ color: 0x75845a, roughness: 0.96, side: THREE.DoubleSide });
-  const cattailMat = new THREE.MeshStandardMaterial({ color: 0x493b2d, roughness: 0.95 });
+  const cattailMat = new THREE.MeshStandardMaterial({ color: 0x4a3524, roughness: 0.95 });
   const heatherMat = new THREE.MeshStandardMaterial({ color: 0x536344, roughness: 1 });
   const bloomMats = [
     new THREE.MeshStandardMaterial({ color: 0x9a7893, roughness: 0.9 }),
@@ -77,15 +103,18 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverDistance, biomeA
   const alpineMat = new THREE.MeshStandardMaterial({ color: 0x879078, roughness: 1 });
   const screeMat = new THREE.MeshStandardMaterial({ color: 0x77786e, roughness: 0.98 });
   const duneMat = new THREE.MeshStandardMaterial({ color: 0x9b9a65, roughness: 1, side: THREE.DoubleSide });
-  for (const m of [reedMat, heatherMat, alpineMat, duneMat]) makeWindy(m, m === duneMat ? 0.2 : 0.14);
+  for (const m of [reedMat, heatherMat, alpineMat, duneMat, cattailMat]) makeWindy(m, m === duneMat ? 0.2 : 0.14);
 
   const reedGeo = tuftGeometry(THREE, 5, 1.75, 0.055, 0.16);
   const duneGeo = tuftGeometry(THREE, 9, 1.35, 0.07, 0.24);
   const heatherGeo = new THREE.IcosahedronGeometry(1, 1);
   const alpineGeo = new THREE.IcosahedronGeometry(1, 1);
   const bloomGeo = new THREE.SphereGeometry(0.075, 5, 4);
-  const cattailStemGeo = new THREE.CylinderGeometry(0.025, 0.045, 1, 5);
-  const cattailHeadGeo = new THREE.CylinderGeometry(0.075, 0.09, 0.34, 6);
+  const cattailStemGeo = reedmaceGeometry(THREE);
+  // The seed head: a slim brown cylinder a tenth of the plant's height,
+  // ending a little below the tip (the spike carries on above it).
+  const cattailHeadGeo = new THREE.CylinderGeometry(0.016, 0.017, 0.11, 6);
+  cattailHeadGeo.translate(0, 0.35, 0);
   const screeGeo = new THREE.DodecahedronGeometry(1, 0);
 
   const reeds = new THREE.InstancedMesh(reedGeo, reedMat, counts.reeds);
@@ -121,15 +150,33 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverDistance, biomeA
     dummy.updateMatrix(); reeds.setMatrixAt(rc++,dummy.matrix);
     return true;
   });
-  sample('wetlands', counts.cattails, (x,z,y,r) => {
-    if (y < -0.5 || y > 80 || r() < 0.58) return false;
-    const h=1.3+r()*1.3, a=r()*6.28, ox=Math.cos(a)*0.2, oz=Math.sin(a)*0.2;
-    dummy.position.set(x+ox,y+h*0.5,z+oz); dummy.scale.set(1,h,1);
-    dummy.rotation.set(0,a,0); dummy.updateMatrix(); cattailStems.setMatrixAt(cs++,dummy.matrix);
-    dummy.position.y=y+h*0.91; dummy.scale.set(1,h/1.3,1);
-    dummy.updateMatrix(); cattailHeads.setMatrixAt(ch++,dummy.matrix);
-    return true;
-  });
+  // Reedmace grows in stands in still or slow shallow water and on the wet
+  // margin just above it: lake shallows, quiet river edges, open ponds.
+  // shallows: candidate [x, z, waterLevel] points along those edges. Placed
+  // on the rendered ground (groundAt) and marked settled.
+  {
+    const rr = rng(0x7e3d1a5);
+    let tries = 0;
+    while (cs < counts.cattails && shallows.length && tries++ < counts.cattails * 4) {
+      const [sx, sz, level] = shallows[Math.floor(rr() * shallows.length)];
+      if (level > 140 || rr() < 0.35) continue;
+      // A stand: a dozen or so stems, denser in the middle.
+      const n = 12 + Math.floor(rr() * 24), spread = 1.5 + rr() * 3;
+      for (let k = 0; k < n && cs < counts.cattails; k++) {
+        const a = rr() * 6.283, d = spread * Math.sqrt(rr());
+        const x = sx + Math.cos(a) * d, z = sz + Math.sin(a) * d, g = groundAt(x, z);
+        const depth = level - g;
+        if (depth < -0.3 || depth > 0.75) continue;
+        const h = 1.4 + rr() * 0.9;
+        dummy.position.set(x, g + h * 0.5, z); dummy.scale.set(1, h, 1);
+        dummy.rotation.set((rr()-0.5)*0.06, rr()*6.28, (rr()-0.5)*0.06); dummy.updateMatrix();
+        cattailStems.setMatrixAt(cs++, dummy.matrix);
+        // Some stems carry no head (this year's growth, or last year's spent).
+        if (rr() < 0.7) cattailHeads.setMatrixAt(ch++, dummy.matrix);
+      }
+    }
+    cattailStems.userData.settled = cattailHeads.userData.settled = true;
+  }
   sample('heath', counts.heather, (x,z,y,r) => {
     if (y < 0 || y > 130 || r() < 0.18) return false;
     const s=0.55+r()*1.0;
@@ -188,7 +235,9 @@ export function buildBiomeAssets(THREE, { scene, heightAt, riverDistance, biomeA
     alpine: { cushions:ac, stones:sc },
     screeMesh: scree,
     coast: { duneGrass:dc },
-    windMaterials: [reedMat,heatherMat,alpineMat,duneMat]
+    windMaterials: [reedMat,heatherMat,alpineMat,duneMat],
+    // Everything that sways (the reedmace heads sway with their stems).
+    swayMaterials: [reedMat,heatherMat,alpineMat,duneMat,cattailMat]
   };
 }
 
