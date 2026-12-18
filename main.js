@@ -273,7 +273,7 @@ const riverCourses = createRivers();
 const mainBase = riverCourses.base[0];
 const landform = createLandform({
   riverDistanceAt: (x, z) => { let m = 1e9; for (const p of mainBase) m = Math.min(m, Math.hypot(x - p[0], z - p[1])); return m; },
-  valleyDistanceAt: riverCourses.valleyDistance
+  valleyDistanceAt: riverCourses.valleyDistance, allValleysDistanceAt: riverCourses.valleyDistanceAll
 });
 const rivers = riverCourses.finish({
   height: (x, z) => landform.analyticHeight(x, z), biomeAt: (x, z) => landform.biomeAt(x, z),
@@ -288,7 +288,7 @@ function lakeWaterAt(x, z) {
 // Height of any water surface over a point (sea, lake or river), or -Infinity.
 function waterSurfaceAt(x, z) {
   const ground = renderedHeight(x, z);
-  if (x > 4400 && ground < SEA_LEVEL) return SEA_LEVEL;
+  if (ground < SEA_LEVEL && landform.coastU(x, z) > -60) return SEA_LEVEL;
   const L = landform.lakeAt(x, z);
   if (L && ground < L.level) return L.level;
   const rw = rivers.waterAt(x, z, 2.5);
@@ -320,11 +320,13 @@ function renderedHeight(x, z) {
 }
 function baseRenderedHeight(x, z) {
   const h = rivers.carve(x, z, analyticHeight(x, z));
-  if (x < 4450) return h;
+  if (x < 3900) return h;
   // The coast: u is metres seaward of the waterline. Coves have gentle sand
   // shelving into the sea; headlands stand up in low rocky cliffs over a
   // steeper, rockier shore.
-  const u = x - coastX(z), hd = headlandAt(z);
+  const u = landform.coastU(x, z);
+  if (u < -900) return h;
+  const hd = landform.headland(x, z);
   let beach, cliff = -Infinity;
   if (u <= 0) {
     const sand = SEA_LEVEL + 0.12 - u * 0.024;
@@ -342,13 +344,10 @@ function baseRenderedHeight(x, z) {
   if (u < 0 && hd > 0) c += (Math.max(c, cliff) - c) * hd;
   return THREE.MathUtils.lerp(h, c, THREE.MathUtils.smoothstep(u, -900, -600));
 }
-// The waterline's x at z: it wanders in coves and headlands, with a cove
-// (an estuary) where the main river reaches the sea.
-function coastX(z) {
-  return 5395 + 120 * Math.sin(z * 0.00105 + 0.7) + 60 * Math.sin(z * 0.0029 + 2.1) + 25 * Math.sin(z * 0.0077 + 4.0)
-    - 95 * Math.exp(-(((z - 1760) / 280) ** 2));
-}
-function headlandAt(z) { return THREE.MathUtils.smoothstep(coastX(z) - 5395, 30, 140); }
+// Metres seaward of the waterline (negative inland): the coast wanders in
+// bays, coves and headlands, with islands offshore and an estuary where the
+// main river reaches the sea (landform.js).
+const coastU = (x, z) => landform.coastU(x, z);
 
 function biomeAt(x, z) { return landform.biomeAt(x, z); }
 
@@ -431,20 +430,20 @@ const needleLitter = new THREE.Color(0x413a2b), leafLitter = new THREE.Color(0x4
 const biomeTints = {
   alpine: { colour: new THREE.Color(0x837f70), amount: 0.45 }, pinewood: { colour: new THREE.Color(0x425b48), amount: 0.48 },
   wetlands: { colour: new THREE.Color(0x68775a), amount: 0.52 }, heath: { colour: new THREE.Color(0x897d59), amount: 0.5 },
-  coast: { colour: new THREE.Color(0xb2a47c), amount: 0.82 }, highlands: { colour: new THREE.Color(0x73745d), amount: 0.38 },
+  coast: { colour: new THREE.Color(0x8e9163), amount: 0.5 }, highlands: { colour: new THREE.Color(0x73745d), amount: 0.38 },
   temperate: { colour: new THREE.Color(0x596b45), amount: 0 }
 };
 // The open country (countryside.js): a patchwork of ground, and ponds in the
 // hollows. Planned now (noise only) so the terrain colours can show it.
 const countryside = planCountryside({
-  height: analyticHeight, biomeAt, riverDistanceAt, standsAt, coastX,
+  height: analyticHeight, biomeAt, riverDistanceAt, standsAt, coastU,
   nearLake: (x, z) => !!landform.nearLake(x, z, 1.3)
 });
 // Ponds join waterSurfaceAt once the world is built (see the end of the file).
 let pondsLive = false;
 const TINT_TAPS = [[0, 0], [70, 0], [-70, 0], [0, 70], [0, -70]];
 const _tintSum = new THREE.Color(), _tintTmp = new THREE.Color();
-const snowColour = new THREE.Color(0xe9eef4), lakeBedColour = new THREE.Color(0x4a4636), lakeShoreColour = new THREE.Color(0x8d8468);
+const beachSand = new THREE.Color(0xb6a67c), snowColour = new THREE.Color(0xe9eef4), lakeBedColour = new THREE.Color(0x4a4636), lakeShoreColour = new THREE.Color(0x8d8468);
 const lowLand = new THREE.Color(0x596b45), meadow = new THREE.Color(0x71805a), highLand = new THREE.Color(0x77796b), rockLand = new THREE.Color(0x625f55);
 for (let i = 0; i < pos.count; i++) {
   const h = pos.getY(i), slope = 1 - Math.max(0, terrainNormals.getY(i));
@@ -492,8 +491,14 @@ for (let i = 0; i < pos.count; i++) {
     }
   }
   // Headlands: rock in the cliff and along the foreshore below it.
-  if (gx > 4900) {
-    const cu = gx - coastX(gz), hdl = headlandAt(gz);
+  if (gx > 3900) {
+    const cu = coastU(gx, gz), hdl = cu > -40 && cu < 40 ? landform.headland(gx, gz) : 0;
+    // The beach itself: sand from the waterline up to the dunes, narrow
+    // under cliffs, with a dark wet strand where the tide has been.
+    if (cu > -90 && h < SEA_LEVEL + 6) {
+      const beachW = 22 + 40 * (0.5 + 0.5 * Math.sin(gz * 0.0031 + Math.sin(gx * 0.002) * 2));
+      c.lerp(beachSand, (1 - THREE.MathUtils.smoothstep(-cu, beachW * 0.6, beachW)) * (1 - THREE.MathUtils.smoothstep(h, SEA_LEVEL + 3, SEA_LEVEL + 6)) * 0.9);
+    }
     if (hdl > 0 && cu > -16 && cu < 30) c.lerp(rockLand, hdl * 0.85 * (1 - THREE.MathUtils.smoothstep(Math.abs(cu - 5), 12, 25)));
   }
   if (biome === "coast") c.multiplyScalar(1 - 0.32 * (1 - THREE.MathUtils.smoothstep(h, SEA_LEVEL - 0.2, SEA_LEVEL + 0.9)));
@@ -516,10 +521,10 @@ for (let i = 0; i < pos.count; i++) {
   const slope = 1 - Math.max(0, terrainNormals.getY(i));
   const biome = biomeAt(gx, gz);
   let d = grassBiomeDensity[biome];
-  if (biome === 'coast' && gx > 4680) d = 0;
+  if (biome === 'coast' && coastU(gx, gz) > -70 * (1 - landform.headland(gx, gz))) d = 0;
   d *= 1 - THREE.MathUtils.smoothstep(slope, 0.22, 0.42);
   d *= 1 - THREE.MathUtils.smoothstep(gh, 115, 165);
-  if (gx > 4400 && gh < -1.5) d = 0;
+  if (gh < -1.5 && coastU(gx, gz) > -60) d = 0;
   const gLake = landform.nearLake(gx, gz, 1.2);
   if (gLake) d *= THREE.MathUtils.smoothstep(gh, gLake.level + 0.2, gLake.level + 1.2);
   d *= THREE.MathUtils.smoothstep(riverDistanceAt(gx, gz), 16, 25);
@@ -557,7 +562,7 @@ grassField.meshes.forEach(m => seasons.apply(m.material, 'grassField'));
 const waterNormalMap = makeWaterNormalTexture(THREE);
 const riverWater = createRiverWater(THREE, {
   rivers, ground: renderedHeight, uniforms: atmosphere.uniforms, normalMap: waterNormalMap, groundUniforms: detailTerrain.uniforms,
-  skip: (wx, wz) => wx > coastX(wz) + 4 || landform.lakes.some(L => {
+  skip: (wx, wz) => coastU(wx, wz) > 4 || landform.lakes.some(L => {
     const dx = wx - L.x, dz = wz - L.z;
     return Math.hypot(dx, dz) < landform.lakeRadius(L, Math.atan2(dz, dx)) + 7;
   })
@@ -569,12 +574,12 @@ scene.add(riverWater.mesh);
 // Lakes and the sea share one surface shader (water.js): depth from the
 // ground beneath colours them and clears the shallows.
 const oceanMat = createStillWater(THREE, {
-  uniforms: atmosphere.uniforms, groundUniforms: detailTerrain.uniforms, normalMap: waterNormalMap, seaFromX: 5000
+  uniforms: atmosphere.uniforms, groundUniforms: detailTerrain.uniforms, normalMap: waterNormalMap, seaFromX: 4300
 });
-const oceanGeo = new THREE.PlaneGeometry(3900, 12500, 150, 260);
+const oceanGeo = new THREE.PlaneGeometry(4700, 12500, 180, 260);
 const ocean = new THREE.Mesh(oceanGeo, oceanMat);
 ocean.rotation.x = -Math.PI / 2;
-ocean.position.set(6950, SEA_LEVEL, 0);
+ocean.position.set(6550, SEA_LEVEL, 0);
 ocean.renderOrder = 1;
 scene.add(ocean);
 
@@ -1005,7 +1010,7 @@ scene.traverse(o => {
     const gx = a[i * 16 + 12], gz = a[i * 16 + 14];
     a[i * 16 + 13] += groundOffset(gx, gz);
     // Anything left standing in the sea off the new beach is removed.
-    if (gx > 4900 && renderedHeight(gx, gz) < SEA_LEVEL + 0.1) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
+    if (gx > 3900 && renderedHeight(gx, gz) < SEA_LEVEL + 0.1 && coastU(gx, gz) > -60) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
     // ...and anything that ended up under a lake, or in a cave mouth.
     else if ((landform.lakeAt(gx, gz) && lakeWaterAt(gx, gz)) || caves.clearZone(gx, gz)) for (let k = 0; k < 15; k++) a[i * 16 + k] = 0;
   }
@@ -1080,7 +1085,7 @@ const grown = (() => {
   const WOOD_NEAR = isMobile ? 90 : 150;
   const archetypes = {};
   for (const sp of Object.keys(SPECIES)) archetypes[sp] = Array.from({ length: VARIANTS }, (_, v) => growArchetype(THREE, sp, v));
-  const sea = (gx, gz) => gx > 4900 && renderedHeight(gx, gz) < SEA_LEVEL + 0.1;
+  const sea = (gx, gz) => gx > 3900 && renderedHeight(gx, gz) < SEA_LEVEL + 0.1 && coastU(gx, gz) > -60;
   const gone = (gx, gz) => sea(gx, gz) || (landform.lakeAt(gx, gz) && lakeWaterAt(gx, gz)) || caves.clearZone(gx, gz);
   const trees = [], veterans = [];
   // A little below the ground: the root flare reaches 0.3 m further down,
@@ -1373,7 +1378,7 @@ function onUiChange(open) {
 }
 const _mapColour = [0, 0, 0];
 const fieldMap = createMap({
-  isMobile, seaLevel: SEA_LEVEL, lakeLevel: (mx, mz) => { const L = landform.lakeAt(mx, mz); return L ? L.level : null; },
+  isMobile, seaLevel: SEA_LEVEL, isSea: (mx, mz) => coastU(mx, mz) > -60, lakeLevel: (mx, mz) => { const L = landform.lakeAt(mx, mz); return L ? L.level : null; },
   // The smooth rendered height, not the triangulated mesh: hill shading of
   // the mesh's flat triangles shows up as diagonal stripes.
   height: renderedHeight, riverDistance: (mx, mz) => rivers.edgeDistance(mx, mz) + 7, stands: standsAt,
@@ -1679,6 +1684,36 @@ let hintTimer = 14;
 let survivalState = { staminaRegen: 1, shiver: 0, fireSound: 0, cold: 0 };
 const compassBox = document.getElementById('compass');
 
+// What the land around the viewer is like, for the weather (weather.js):
+// how high and hilly, whether high ground stands upwind (west) of you, and
+// the floor of the valley you are in or above, where mist would pool.
+const weatherPlace = { ground: 0, upland: 0, lee: 0, floor: 0, coast: 0, hour: 12 };
+let placeTimer = 0;
+const _ringH = new Float32Array(16);
+function surveyPlace(x, z, date) {
+  const P = weatherPlace, g = heightAt(x, z);
+  P.ground = g;
+  let ring = 0;
+  for (let k = 0; k < 8; k++) {
+    const a = k * Math.PI / 4;
+    _ringH[k] = heightAt(x + Math.cos(a) * 300, z + Math.sin(a) * 300);
+    _ringH[k + 8] = heightAt(x + Math.cos(a) * 700, z + Math.sin(a) * 700);
+    ring += _ringH[k + 8] / 8;
+  }
+  // The valley floor: the low quarter of the ground about you (or where you
+  // stand, if lower).
+  _ringH.sort();
+  P.floor = Math.max(SEA_LEVEL, Math.min(g, (_ringH[0] + _ringH[1] + _ringH[2] + _ringH[3]) / 4));
+  // Upland: height and the hills about you.
+  P.upland = THREE.MathUtils.smoothstep(Math.max(g, ring), 90, 330);
+  // Lee: ground upwind standing well above you.
+  let upwind = -Infinity;
+  for (const d of [700, 1400, 2200, 3000]) upwind = Math.max(upwind, heightAt(x - d, z + d * 0.15));
+  P.lee = THREE.MathUtils.smoothstep(upwind - g, 60, 220) * (1 - P.upland * 0.6);
+  P.coast = THREE.MathUtils.smoothstep(coastU(x, z), -1200, -100);
+  P.hour = date.getHours() + date.getMinutes() / 60;
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.045);
@@ -1688,7 +1723,9 @@ function animate() {
   // Reading Date each frame also handles background tabs, timezone changes and DST.
   const localNow = new Date();
   const mins = localNow.getHours() * 60 + localNow.getMinutes();
-  const wx = weather.update(localNow, dt, camera.position.y);
+  if ((placeTimer -= dt) <= 0) { placeTimer = 0.5; surveyPlace(camera.position.x, camera.position.z, localNow); }
+  else weatherPlace.hour = localNow.getHours() + localNow.getMinutes() / 60;
+  const wx = weather.update(localNow, dt, camera.position.y, weatherPlace);
   seasons.setFreshSnow(wx.freshSnowLine);
   const atmo = atmosphere.update(localNow, camera.position, wx);
   const daylight = atmo.daylight;
@@ -1842,7 +1879,7 @@ function animate() {
   const riverLoud = nearBank ? Math.min(1, 0.5 + 0.5 * nearBank.width / 26 + 0.6 * nearBank.rapid) : 0;
   const riverProximity = nearBank ? (1 - THREE.MathUtils.smoothstep(nearBank.e, 2, 165)) * riverLoud : 0;
   const rapidsNear = nearBank ? nearBank.rapid * (1 - THREE.MathUtils.smoothstep(nearBank.e, 1, 70)) : 0;
-  const coastProximity = THREE.MathUtils.smoothstep(x - coastX(z), -750, 150);
+  const coastProximity = THREE.MathUtils.smoothstep(coastU(x, z), -750, 150);
   const currentHeight = groundY;
   audioTreeTimer -= dt;
   if (audioTreeTimer <= 0) {
@@ -1986,7 +2023,7 @@ if (window.__explorer) window.__explorer.shoggoth = shoggoth;
 // Tors, field walls and hedges, gorse and rushes, ponds (countryside.js): also
 // made last, with their own seeded randomness.
 const fieldsAndFells = createCountryside(THREE, {
-  scene, plan: countryside, heightAt, biomeAt, riverDistanceAt, standsAt, coastX, addCollider, isMobile, seasons,
+  scene, plan: countryside, heightAt, biomeAt, riverDistanceAt, standsAt, coastU, addCollider, isMobile, seasons,
   nearLake: (x, z) => !!landform.nearLake(x, z, 1.3),
   avoid: [...landmarkSites.map(s => ({ x: s.x, z: s.z, r: 40 })), ...caveSites.map(s => ({ x: s.x, z: s.z, r: 35 })), ...ruins.places.map(s => ({ x: s.x, z: s.z, r: 45 }))],
   waterMaterial: oceanMat,
