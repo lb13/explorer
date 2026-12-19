@@ -193,8 +193,26 @@ export function createWoodFloor(THREE, { scene, standsAt, heightAt, slopeAt, nea
   meshes.push(bellMesh);
   // Fallen trunks: bark, greyed and greened with moss on top; and stumps.
   const logMat = new THREE.MeshStandardMaterial({ color: 0x9a9284, map: barkTexture, roughness: 0.98 });
+  // Foxfire: on dark nights some of the rotting wood glows faintly green,
+  // in patches along the underside and the broken ends.
+  const foxfire = { value: 0 };
   logMat.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    shader.uniforms.uFoxfire = foxfire;
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vFoxSeed;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFoxSeed = fract(sin(float(gl_InstanceID) * 12.9898 + 4.1) * 43758.5453);');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vFoxSeed;\nuniform float uFoxfire;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+  if (uFoxfire > 0.001 && vFoxSeed < 0.75) {
+    float up = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz).y;
+    float fa = sin(vMapUv.x * 12.566 + vFoxSeed * 20.0 + sin(vMapUv.y * 11.0) * 2.0);
+    float fb = sin(vMapUv.y * 31.0 + sin(vMapUv.x * 18.85) * 1.5 + vFoxSeed * 50.0);
+    float fc = sin(vMapUv.y * 9.0 - vMapUv.x * 6.283 + vFoxSeed * 9.0);
+    float fx = 0.5 + 0.5 * fa * fb * (0.6 + 0.4 * fc);
+    float spots = smoothstep(0.6, 0.95, fx) * (1.0 - 0.7 * smoothstep(0.0, 0.8, up));
+    totalEmissiveRadiance += vec3(0.32, 1.0, 0.5) * spots * uFoxfire * (0.35 + 0.6 * vFoxSeed);
+  }
+}`).replace('#include <color_fragment>', `#include <color_fragment>
 {
   // Moss along the upper side of the dead wood.
   float up = normalize((vec4(vNormal, 0.0) * viewMatrix).xyz).y;
@@ -242,5 +260,5 @@ export function createWoodFloor(THREE, { scene, standsAt, heightAt, slopeAt, nea
   }
   // Whether a bluebell drift grows here (for the journal).
   const bellAt = (x, z) => standsAt(x, z).broadleaf > 0.45 && patch(x, z, 22, 4.1) > 0.62;
-  return { meshes, frondMat, bellMesh, bloom, bellAt, logs, stumps, counts: { bracken: bracken.length, bluebells: bells.length, logs: logs.length, stumps: stumps.length }, update };
+  return { meshes, frondMat, bellMesh, bloom, bellAt, logs, stumps, foxfire, counts: { bracken: bracken.length, bluebells: bells.length, logs: logs.length, stumps: stumps.length }, update };
 }

@@ -299,7 +299,7 @@ export function createStillWater(THREE, o) {
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { ...o.uniforms, ...o.groundUniforms, uTime: { value: 0 }, uDaylight: { value: 1 }, uWaterNormal: { value: o.normalMap } },
+    uniforms: { ...o.uniforms, ...o.groundUniforms, uTime: { value: 0 }, uDaylight: { value: 1 }, uWaterNormal: { value: o.normalMap }, uSeaGlow: { value: 0 } },
     vertexShader: /* glsl */`
       uniform float uTime;
       varying vec3 vWorld;
@@ -316,6 +316,7 @@ export function createStillWater(THREE, o) {
     `,
     fragmentShader: /* glsl */`
       uniform float uTime;
+      uniform float uSeaGlow;
       varying vec3 vWorld;
       ${WATER_GLSL}
       ${WATER_GROUND_GLSL}
@@ -362,10 +363,20 @@ export function createStillWater(THREE, o) {
           shoreFoam = clamp(line + breakers, 0.0, 1.0) * smoothstep(0.38, 0.72, foamTex + 0.15 * line) * mix(0.55, 0.9, sea);
         }
         col = mix(col, vec3(0.8, 0.84, 0.82) * (0.1 + 0.9 * uDaylight), shoreFoam);
+        // Sea sparkle: on some warm nights the plankton in the sea light up
+        // blue wherever the water is broken, brightest in the swash.
+        float seaGlow = 0.0;
+        if (uSeaGlow > 0.001 && sea > 0.01 && depth < 6.0) {
+          vec2 cell = floor(p * 2.2);
+          float h1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+          float spark = step(0.93, h1) * pow(0.5 + 0.5 * sin(t * (2.0 + 5.0 * h1) + h1 * 60.0), 6.0);
+          seaGlow = (shoreFoam * 1.6 + spark * 0.8 * (1.0 - smoothstep(1.0, 6.0, depth)) * (0.4 + shoreFoam)) * sea * uSeaGlow;
+          col += vec3(0.06, 0.42, 1.0) * seaGlow * 1.6;
+        }
         // The bed shows through the shallows; deep water and reflections are
         // opaque; the very edge fades out into the wet shore.
         float clarity = 1.0 - exp(-d * mix(1.1, 0.7, sea));
-        float alpha = max(clamp(0.12 + 0.86 * clarity, 0.0, 0.97), max(fres * 0.9, shoreFoam));
+        float alpha = max(clamp(0.12 + 0.86 * clarity, 0.0, 0.97), max(fres * 0.9, max(shoreFoam, min(1.0, seaGlow))));
         alpha *= smoothstep(-0.04, 0.1, depth) + shoreFoam * (1.0 - smoothstep(-0.04, 0.1, depth));
         gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
         #include <tonemapping_fragment>
